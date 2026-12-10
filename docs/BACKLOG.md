@@ -63,7 +63,7 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
   - [x] Carnet d'une période (bouton dans l'onglet Observations ; le mois affiché, sinon l'année de la dernière observation ; dates libres ou années d'un clic) : page de garde avec résumé (nuits, observations, cibles, intégration, lieux) et tableau par cible, sommaire cliquable avec numéros de page, puis la fiche de chaque observation, chacune sur une nouvelle page. Signets PDF.
   - [x] Option « Résumé / Complet » (résumé par défaut) : photo, capture avec bilan météo d'une ligne, notes, cibles en bref et vignettes des autres images, en une page par observation ; complet : tout. Choix d'export retenus d'une fois sur l'autre.
   - [ ] Vider le cache des images réduites (`report-cache` à côté de la base) quand il grossit.
-- [ ] Tableau CSV : une ligne par observation et par cible (date, lieu, Bortle, poses, intégration, filtre…), pour un tableur.
+- [x] Tableau CSV (bouton dans l'onglet Observations, même choix de période que le carnet, aperçu des premières lignes) : une ligne par observation et par cible, 46 colonnes au plus ; durées en minutes et mesures en nombres pour que le tableur calcule ; Excel en français (« ; », virgule décimale) ou international ; UTF-8 avec BOM ; coordonnées du lieu facultatives. Choix retenus d'une fois sur l'autre.
 - [ ] Mini-site HTML hors ligne (`index.html` + une page par cible), lisible sans l'app. Moins utile si le PDF est bien fait.
 - [ ] Partager (petit lot, après l'archive ZIP et le PDF : l'utilisateur ne publie pas) :
   - Bloc « détails d'acquisition » à copier, au format attendu par les forums (Webastro, Astrosurf, Cloudy Nights), AstroBin et Reddit (r/astrophotography l'exige) : cibles, date, lieu facultatif, matériel, filtre, poses × durée, intégration, Bortle, Lune, logiciels de traitement.
@@ -93,6 +93,6 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fiche, dossier d'une cible et carnet d'une période faits, styles A, B, C), puis CSV, puis le petit lot « Partager ».
+3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fait), CSV (fait), puis le petit lot « Partager ».
 4. Créneau utile et temps cumulé par cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.

@@ -20,7 +20,8 @@
 <script lang="ts">
 	import { save as saveDialog, message } from '@tauri-apps/plugin-dialog';
 	import { appState } from '$lib/state.svelte';
-	import { observationReport, observationsInPeriod, periodReport, periodTitle, targetReport } from '$lib/reportData';
+	import { observationReport, periodReport, periodTitle, targetReport } from '$lib/reportData';
+	import PeriodPicker from '$lib/components/PeriodPicker.svelte';
 
 	// Fiche PDF d'une observation ou dossier d'une cible : options à gauche, aperçu du PDF (lecteur de
 	// WebView2) à droite.
@@ -34,12 +35,6 @@
 				? `Dossier PDF — ${request.target.name}`
 				: `Carnet PDF — ${periodTitle(request.from, request.to)}`
 	);
-
-	// Années qui ont des observations, pour choisir la période d'un clic
-	let years = $derived([...new Set(appState.observations.map(o => String(o.start ?? '').slice(0, 4)).filter(Boolean))].sort().reverse());
-	let periodCount = $derived(request?.kind === 'period' ? observationsInPeriod(request.from, request.to).length : 0);
-
-	let allPeriod = $derived(request?.kind === 'period' && !request.from && !request.to);
 
 	function setPeriod(from: string, to: string) {
 		if (request?.kind === 'period') appState.reportRequest = { kind: 'period', from, to };
@@ -158,25 +153,7 @@
 			<div class="flex-1 flex min-h-0">
 				<aside class="w-64 shrink-0 border-r border-[#333] p-5 space-y-6 overflow-y-auto text-sm">
 					{#if request.kind === 'period'}
-						<section>
-							<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Période</h3>
-							<div class="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5">
-								<label for="report-from" class="text-xs text-surface-400">Du</label>
-								<input id="report-from" type="date" class="form-input text-xs" value={request.from} onchange={(e) => setPeriod(e.currentTarget.value, request.kind === 'period' ? request.to : '')} />
-								<label for="report-to" class="text-xs text-surface-400">Au</label>
-								<input id="report-to" type="date" class="form-input text-xs" value={request.to} onchange={(e) => setPeriod(request.kind === 'period' ? request.from : '', e.currentTarget.value)} />
-							</div>
-							<div class="flex flex-wrap gap-1.5 mt-2">
-								{#each years as year (year)}
-									{@const selected = request.from === `${year}-01-01` && request.to === `${year}-12-31`}
-									<button type="button" onclick={() => setPeriod(`${year}-01-01`, `${year}-12-31`)} aria-pressed={selected}
-										class="text-xs rounded px-2 py-0.5 border-2 {selected ? 'border-indigo-400 font-bold text-white' : 'border-[#333] text-surface-300 hover:border-surface-500'}">{selected ? '✓ ' : ''}{year}</button>
-								{/each}
-								<button type="button" onclick={() => setPeriod('', '')} aria-pressed={allPeriod}
-									class="text-xs rounded px-2 py-0.5 border-2 {allPeriod ? 'border-indigo-400 font-bold text-white' : 'border-[#333] text-surface-300 hover:border-surface-500'}">{allPeriod ? '✓ ' : ''}Tout</button>
-							</div>
-							<p class="text-[11px] text-surface-500 mt-1.5">{periodCount} observation{periodCount > 1 ? 's' : ''} sur la période.</p>
-						</section>
+						<PeriodPicker from={request.from} to={request.to} onchange={setPeriod} idPrefix="report" />
 					{/if}
 					<section>
 						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Style</h3>
