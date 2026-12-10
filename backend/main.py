@@ -8,6 +8,7 @@ import threading
 import re
 import math
 import json
+import struct
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,6 +26,7 @@ from pathlib import Path
 # Modules voisins (fits.py), y compris quand Python est lancé en mode isolé (-I)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fits  # noqa: E402
+import wcs  # noqa: E402
 import horizon  # noqa: E402
 
 # L'encodage Windows par défaut ferait planter print() sur certains noms d'utilisateur
@@ -158,6 +160,17 @@ class ObservationSchema(BaseModel):
 
 # Une image d'une observation. "path" est toujours un chemin complet côté API ;
 # en base, il est relatif au dossier des images quand l'image s'y trouve.
+# Calage astrométrique d'une image (voir wcs.py) : pixels FITS à partir de 1, première ligne en haut
+class ImageWcsSchema(BaseModel):
+    width: int
+    height: int
+    crval: List[float]
+    crpix: List[float]
+    cd: List[List[float]]
+    # D'où vient le calage : le FITS lu, et comment il a été transposé à l'image
+    source: str = ""
+    method: str = ""
+
 class ObservationImageSchema(BaseModel):
     id: Optional[int] = None
     path: str
@@ -173,6 +186,9 @@ class ObservationImageSchema(BaseModel):
     favoriteTargetIds: List[int] = []
     # Calculé à la lecture : le fichier n'existe pas (disque débranché, dossier déplacé…)
     missing: bool = False
+    wcs: Optional[ImageWcsSchema] = None
+    # Calculé à la lecture, d'après le calage : centre, échelle, champ, orientation (ignoré à l'enregistrement)
+    wcsSummary: Optional[dict] = None
 
 class SettingsSchema(BaseModel):
     imagesFolder: str = ""
@@ -447,7 +463,7 @@ def guess_image_details(path: str):
 
 
 # ================= INITIALISATION & MIGRATIONS =================
-LATEST_SCHEMA_VERSION = 9
+LATEST_SCHEMA_VERSION = 10
 
 def migrate_to_v4(conn):
     # Reconstruction de la table observations : SQLite ne sait pas retirer une clé étrangère.
@@ -787,6 +803,13 @@ def init_db():
         migrate_to_v9(conn)
         current_version = 9
         print("Migration vers DB v9 (poses du champ, favorites par cible) effectuée.")
+
+    # --- VERSION 10: Calage astrométrique des images ---
+    if current_version < 10:
+        cursor.execute("ALTER TABLE observation_images ADD COLUMN wcs TEXT")
+        cursor.execute("UPDATE schema_version SET version = 10")
+        current_version = 10
+        print("Migration vers DB v10 (calage des images) effectuée.")
     conn.commit()
     conn.close()
 
@@ -910,6 +933,12 @@ def read_observations(conn, observation_id: Optional[int] = None) -> List[Observ
         observations.append(observation_from_row(r, targets.get(r[0], []), obs_images))
     return observations
 
+def image_wcs(text: Optional[str]) -> Optional[ImageWcsSchema]:
+    try:
+        return ImageWcsSchema(**json.loads(text)) if text else None
+    except (ValueError, TypeError):
+        return None
+
 def read_images(conn):
     folder = images_folder(conn)
     image_targets = {}
@@ -917,13 +946,15 @@ def read_images(conn):
         image_targets.setdefault(image_id, []).append(target_id)
     images = {}
     for i in conn.execute("""
-        SELECT id, observation_id, path, kind, software, palette, caption
+        SELECT id, observation_id, path, kind, software, palette, caption, wcs
         FROM observation_images ORDER BY observation_id, position, id
     """):
         full = to_full_path(i[2], folder)
+        calibration = image_wcs(i[7])
         images.setdefault(i[1], []).append(ObservationImageSchema(
             id=i[0], path=full, kind=i[3] or "", software=i[4] or "", palette=i[5] or "", caption=i[6] or "",
             targetIds=image_targets.get(i[0], []), missing=file_missing(full),
+            wcs=calibration, wcsSummary=wcs.wcs_summary(calibration.model_dump()) if calibration else None,
         ))
     return images
 
@@ -935,13 +966,14 @@ def save_images(cursor, observation_id: int, images: List[ObservationImageSchema
         (observation_id, *kept),
     )
     for position, image in enumerate(images):
-        values = (to_stored_path(image.path, folder), image.kind, image.software, image.palette, image.caption, position)
-        cursor.execute("UPDATE observation_images SET path=?, kind=?, software=?, palette=?, caption=?, position=? WHERE id=? AND observation_id=?",
+        calibration = json.dumps(image.wcs.model_dump()) if image.wcs else None
+        values = (to_stored_path(image.path, folder), image.kind, image.software, image.palette, image.caption, calibration, position)
+        cursor.execute("UPDATE observation_images SET path=?, kind=?, software=?, palette=?, caption=?, wcs=?, position=? WHERE id=? AND observation_id=?",
                        (*values, image.id, observation_id))
         if not image.id or cursor.rowcount == 0:
             cursor.execute("""
-                INSERT INTO observation_images (path, kind, software, palette, caption, position, observation_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO observation_images (path, kind, software, palette, caption, wcs, position, observation_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (*values, observation_id))
             image.id = cursor.lastrowid
         cursor.execute("DELETE FROM image_targets WHERE image_id = ?", (image.id,))
@@ -1449,7 +1481,50 @@ def read_fits(request: FitsRequest):
                 best = (metres, lid)
         summary["locationId"] = best[1] if best else None
     conn.close()
+
+    # Aperçu du Seestar : même cadrage que le FITS, il reçoit son calage d'office
+    summary["previewWcs"] = summary["previewWcsSummary"] = None
+    if summary["preview"]:
+        try:
+            summary["previewWcs"] = calibrate_from_fits(Path(summary["preview"]), path)
+            summary["previewWcsSummary"] = wcs.wcs_summary(summary["previewWcs"])
+        except (OSError, ValueError, struct.error):
+            pass
     return summary
+
+
+# ================= CALAGE DES IMAGES =================
+class CalibrateRequest(BaseModel):
+    imagePath: str
+    fitsPath: str
+
+def calibrate_from_fits(image_path: Path, fits_path: Path) -> dict:
+    """Calage d'une image tiré de son FITS d'origine, si elle a le même cadrage (simplement redimensionnée)."""
+    calibration = wcs.wcs_from_header(fits.fits_header(fits_path))
+    if calibration is None:
+        raise ValueError("Ce FITS ne contient pas de calage : le Seestar ne l'a pas résolu, ou c'est une pose isolée.")
+    width, height = wcs.image_size(image_path)
+    if not wcs.same_framing(calibration, width, height):
+        raise ValueError(
+            f"L'image ({width} × {height}) n'a pas les proportions du FITS ({calibration['width']} × {calibration['height']}) : "
+            "elle a sans doute été recadrée ou tournée. Seule une image simplement redimensionnée peut être calée ainsi."
+        )
+    method = "même taille que le FITS" if (width, height) == (calibration["width"], calibration["height"]) else "FITS redimensionné"
+    return {**wcs.scaled_wcs(calibration, width, height), "source": str(fits_path), "method": method}
+
+@app.post("/api/images/calibrate")
+def calibrate_image(request: CalibrateRequest):
+    """Calage d'une image à partir d'un FITS ; rien n'est enregistré avant l'enregistrement du rapport."""
+    image_path, fits_path = Path(request.imagePath), Path(request.fitsPath)
+    if fits_path.suffix.lower() not in fits.FITS_SUFFIXES or not fits_path.is_file():
+        raise HTTPException(status_code=422, detail="Choisissez un fichier FITS (.fit) du Seestar.")
+    if not image_path.is_file():
+        raise HTTPException(status_code=422, detail="L'image est introuvable sur le disque.")
+    try:
+        calibration = calibrate_from_fits(image_path, fits_path)
+    except (OSError, ValueError, struct.error) as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    return {"wcs": calibration, "wcsSummary": wcs.wcs_summary(calibration)}
 
 
 # ================= DONNÉES À VÉRIFIER =================

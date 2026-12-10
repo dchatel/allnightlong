@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { appState, IMAGE_KINDS, imageTitle, imageSrc, favoriteImage, type ObservationImage, type ObservationTarget } from '$lib/state.svelte';
+	import {
+		appState, IMAGE_KINDS, imageTitle, imageSrc, favoriteImage, pickFitsFile, formatWcsSummary,
+		type ObservationImage, type ObservationTarget
+	} from '$lib/state.svelte';
 	import { open } from '@tauri-apps/plugin-dialog';
 	import { fade } from 'svelte/transition';
 	import ImageFrame from '$lib/components/ImageFrame.svelte';
@@ -117,7 +120,31 @@
 	function replaceFile(image: ObservationImage, path: string) {
 		image.path = path;
 		image.missing = false;
+		// Un autre fichier : l'ancien calage ne vaut plus
+		image.wcs = null;
+		image.wcsSummary = null;
 	}
+
+	// --- Calage depuis le FITS d'origine ---
+	let calibrating = $state(false);
+
+	async function calibrate(image: ObservationImage) {
+		const fitsPath = await pickFitsFile("Choisir le FITS d'origine de cette image (Stacked_…)");
+		if (!fitsPath) return;
+		calibrating = true;
+		const result = await appState.calibrateImage(image.path, fitsPath);
+		calibrating = false;
+		if (!result) return;
+		image.wcs = result.wcs;
+		image.wcsSummary = result.wcsSummary;
+	}
+
+	function removeCalibration(image: ObservationImage) {
+		image.wcs = null;
+		image.wcsSummary = null;
+	}
+
+	const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 	function remove(index: number) {
 		const rest = images.filter((_, i) => i !== index);
@@ -262,6 +289,41 @@
 							</span>
 						{/each}
 					</div>
+				</div>
+				<!-- Calage : où l'image se place sur le ciel, tiré du FITS d'origine -->
+				<div class="border-t border-[#333] pt-3 flex flex-col gap-2">
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-[10px] text-surface-400">
+							Calage sur le ciel
+							{#if selected.wcsSummary}<span class="font-bold text-white"> · ◎ calée</span>{:else}<span class="text-surface-500"> · aucun</span>{/if}
+						</span>
+						<div class="flex gap-1.5">
+							{#if selected.wcs}
+								<button type="button" onclick={() => removeCalibration(selected)} class="btn-secondary text-[11px]">Retirer</button>
+							{/if}
+							<button
+								type="button"
+								onclick={() => calibrate(selected)}
+								disabled={calibrating || selected.missing}
+								class="btn-secondary text-[11px] disabled:opacity-40"
+							>{calibrating ? 'Lecture…' : selected.wcs ? 'Recaler…' : 'Caler depuis un FITS…'}</button>
+						</div>
+					</div>
+					{#if selected.wcsSummary}
+						{@const info = formatWcsSummary(selected.wcsSummary)}
+						<dl class="wcs-info">
+							<dt>Centre</dt><dd>{info.center}</dd>
+							<dt>Champ</dt><dd>{info.field}</dd>
+							<dt>Échelle</dt><dd>{info.scale}</dd>
+							<dt>Orientation</dt><dd>{info.orientation}</dd>
+							{#if selected.wcs?.source}<dt>Source</dt><dd class="truncate" title={selected.wcs.source}>{fileName(selected.wcs.source)} ({selected.wcs.method})</dd>{/if}
+						</dl>
+					{:else}
+						<p class="text-[10px] text-surface-500 leading-relaxed">
+							Pour une image du même cadrage que le FITS (l'aperçu du Seestar, ou une image seulement
+							redimensionnée). Une image recadrée ou tournée sera calée par l'alignement sur les étoiles, plus tard.
+						</p>
+					{/if}
 				</div>
 			</div>
 		{/if}
@@ -415,5 +477,19 @@
 		border-color: #6366f1;
 		color: white;
 		font-weight: bold;
+	}
+	.wcs-info {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.15rem 0.75rem;
+		font-size: 11px;
+	}
+	.wcs-info dt {
+		color: #a1a1aa;
+	}
+	.wcs-info dd {
+		color: white;
+		font-variant-numeric: tabular-nums;
+		min-width: 0;
 	}
 </style>

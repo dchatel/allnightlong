@@ -21,7 +21,8 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 
 ## Ciel et astrométrie
 
-- [ ] Lire le calage (WCS : `CRVAL`, `CRPIX`, `CD`…) des FITS empilés du Seestar, qui le contiennent normalement déjà : position, rotation et champ réels de chaque image.
+- [x] Lire le calage (WCS : `CRVAL`, `CRPIX`, `CD`…) des FITS empilés du Seestar (ils le contiennent : TAN + SIP) : centre, échelle, champ et orientation de chaque image. « Caler depuis un FITS… » dans l'éditeur d'image, pour une image de même cadrage (seulement redimensionnée) ; l'aperçu du Seestar est calé d'office. Limite : une image en miroir ou tournée sans changer de dimensions n'est pas détectée (il faudrait regarder les étoiles).
+- [ ] Alignement sur les étoiles (lot séparé) : caler une image retraitée (recadrée, tournée, redimensionnée, en miroir) à partir de son FITS d'origine. Repérer les étoiles des deux images, les apparier par triangles (méthode d'astroalign, réécrite), estimer la transformation avec OpenCV (RANSAC), en déduire le calage. Ajoute numpy et OpenCV au backend (+40 à 60 Mo). Échoue sur une image sans étoiles (StarNet). Détecte aussi le miroir et la rotation que le simple contrôle des proportions laisse passer. Jeu de test : `backend/tools/make_wcs_testset.py` (images tirées d'un FITS avec transformations connues, dans `testdata/wcs/`, non versionné).
 - [ ] Superposer une image calée dans Aladin (`MapModal`), avec un curseur d'opacité. Dépend du calage.
 - [ ] Objets présents dans le champ : à partir du calage, lister les objets catalogués dans l'image et les proposer comme cibles de l'observation.
 - [ ] Astrométrie locale optionnelle avec ASTAP (Windows, hors ligne) pour les images sans calage (JPG/TIFF retraités). Éviter astrometry.net en ligne (clé, envoi des images, lenteur).
