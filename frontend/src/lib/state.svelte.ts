@@ -10,7 +10,20 @@ import { slide, fade } from 'svelte/transition';
 // En production, le port est annoncé par le backend à son démarrage
 let apiUrl = dev ? "http://127.0.0.1:8000/api" : "";
 
-export type Settings = { imagesFolder: string; weatherMarginHours: number; fontScale: number };
+export type AutoBackupFrequency = 'close' | 'daily' | 'weekly';
+export type Settings = {
+	imagesFolder: string;
+	weatherMarginHours: number;
+	fontScale: number;
+	autoBackupEnabled: boolean;
+	autoBackupFolder: string;
+	autoBackupFrequency: AutoBackupFrequency;
+	autoBackupKeep: number;
+	// Lecture seule, remplis par le backend
+	autoBackupLast?: string;
+	autoBackupError?: string;
+};
+export type AutoBackupResult = { status: 'done' | 'skipped' | 'error'; detail?: string; path?: string };
 
 // Taille du texte : un zoom de toute la fenêtre (texte, boutons, marges), comme Ctrl + molette.
 // La dernière valeur est gardée en local pour l'appliquer dès l'ouverture, avant que le backend réponde.
@@ -294,7 +307,16 @@ class AppState {
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
 	dismissedChecks = $state<string[]>([]);
 	allWeather = $state<(WeatherReading & { sessionId: number })[]>([]);
-	settings = $state<Settings>({ imagesFolder: '', weatherMarginHours: 1, fontScale: 100 });
+	settings = $state<Settings>({
+		imagesFolder: '',
+		weatherMarginHours: 1,
+		fontScale: 100,
+		autoBackupEnabled: false,
+		autoBackupFolder: '',
+		autoBackupFrequency: 'daily',
+		autoBackupKeep: 10
+	});
+	private closing = false;
 
 	// Relevés météo par session, et état de leur récupération ("" = rien en cours)
 	weatherBySession = $state<Record<number, WeatherReading[]>>({});
@@ -334,6 +356,8 @@ class AppState {
 					console.log("Backend is ready.");
 					await Promise.all([this.loadTargets(), this.loadLocations(), this.loadObservations(), this.loadSettings(), this.loadChecksData()]);
 					this.isBackendReady = true;
+					// Sans await : l'app est utilisable pendant la copie
+					this.autoBackupAtStartup();
 					break;
 				}
 			} catch (e) {
@@ -419,15 +443,62 @@ class AppState {
 
 	// --- APPELS API (COMMUNICATION AVEC LE PYTHON) ---
 
-	async closeApp(){
+	// Toutes les fermetures passent ici : bouton ✕, Alt+F4, barre des tâches
+	async closeApp() {
+		if (this.closing) return;
+		this.closing = true;
+
+		if (this.isBackendReady) {
+			const result = await this.runAutoBackup('closing');
+			if (result?.status === 'error') {
+				await message(`La sauvegarde automatique n'a pas pu se faire.
+
+${result.detail}`, {
+					title: 'Sauvegarde automatique',
+					kind: 'warning'
+				});
+			}
+		}
+
 		try {
 			await apiFetch('/shutdown', { method: 'POST' });
 		} catch (err) {
 			console.log("Déconnexion attendue lors du shutdown.");
 		}
 
-		const appWindow = getCurrentWindow();
-		await appWindow.close();
+		await getCurrentWindow().destroy();
+	}
+
+	// --- SAUVEGARDE AUTOMATIQUE ---
+
+	async runAutoBackup(moment: 'startup' | 'closing' | 'now', folder?: string, keep?: number): Promise<AutoBackupResult | null> {
+		try {
+			const res = await apiFetch('/backup/auto', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ moment, folder, keep })
+			});
+			const result: AutoBackupResult = await res.json();
+			if (result.status !== 'skipped') await this.loadSettings();
+			return result;
+		} catch (err) {
+			await showApiError('Sauvegarde automatique impossible', err);
+			return null;
+		}
+	}
+
+	private async autoBackupAtStartup() {
+		const result = await this.runAutoBackup('startup');
+		if (result?.status === 'error') {
+			await message(
+				`La sauvegarde automatique n'a pas pu se faire.
+
+${result.detail}
+
+Vous pouvez changer le dossier dans les réglages.`,
+				{ title: 'Sauvegarde automatique', kind: 'warning' }
+			);
+		}
 	}
 
 	// --- PRÉ-REMPLISSAGE DEPUIS UN FITS ---

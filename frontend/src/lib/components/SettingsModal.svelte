@@ -1,12 +1,33 @@
 <script lang="ts">
-	import { appState, applyFontScale } from '$lib/state.svelte';
+	import { appState, applyFontScale, type AutoBackupFrequency } from '$lib/state.svelte';
 	import { fade } from 'svelte/transition';
+	import { untrack } from 'svelte';
 	import { open } from '@tauri-apps/plugin-dialog';
 
 	let imagesFolder = $state('');
 	let weatherMarginHours = $state(1);
 	let fontScale = $state(100);
+	let autoBackupEnabled = $state(false);
+	let autoBackupFolder = $state('');
+	let autoBackupFrequency = $state<AutoBackupFrequency>('daily');
+	let autoBackupKeep = $state(10);
 	let saving = $state(false);
+	let backingUp = $state(false);
+	let backupNowMessage = $state('');
+
+	const FREQUENCY_CHOICES: { value: AutoBackupFrequency; label: string }[] = [
+		{ value: 'close', label: "À chaque fermeture de l'app" },
+		{ value: 'daily', label: 'Une fois par jour' },
+		{ value: 'weekly', label: 'Une fois par semaine' }
+	];
+	const KEEP_CHOICES = [5, 10, 20, 50];
+
+	// "2026-12-10 22:14:05" → "le 10/12/2026 à 22:14"
+	function formatBackupDate(value: string) {
+		const [date, time] = value.split(' ');
+		const [year, month, day] = date.split('-');
+		return `le ${day}/${month}/${year} à ${time.slice(0, 5)}`;
+	}
 
 	const FONT_CHOICES = [
 		{ value: 90, label: 'Petit' },
@@ -15,14 +36,41 @@
 		{ value: 130, label: 'Très grand' }
 	];
 
-	// Copie de travail à chaque ouverture
+	// Copie de travail à chaque ouverture (et seulement là : relire les réglages après
+	// « Sauvegarder maintenant » ne doit pas effacer ce qui est en cours de saisie)
 	$effect(() => {
 		if (appState.showSettings) {
-			imagesFolder = appState.settings.imagesFolder;
-			weatherMarginHours = appState.settings.weatherMarginHours;
-			fontScale = appState.settings.fontScale;
+			untrack(() => {
+				const settings = appState.settings;
+				imagesFolder = settings.imagesFolder;
+				weatherMarginHours = settings.weatherMarginHours;
+				fontScale = settings.fontScale;
+				autoBackupEnabled = settings.autoBackupEnabled;
+				autoBackupFolder = settings.autoBackupFolder;
+				autoBackupFrequency = settings.autoBackupFrequency;
+				autoBackupKeep = settings.autoBackupKeep;
+				backupNowMessage = '';
+			});
 		}
 	});
+
+	async function browseBackupFolder() {
+		const folder = await open({
+			directory: true,
+			multiple: false,
+			title: 'Dossier où ranger les sauvegardes',
+			defaultPath: autoBackupFolder || undefined
+		});
+		if (typeof folder === 'string') autoBackupFolder = folder;
+	}
+
+	async function backupNow() {
+		backingUp = true;
+		backupNowMessage = '';
+		const result = await appState.runAutoBackup('now', autoBackupFolder.trim(), Number(autoBackupKeep));
+		if (result?.status === 'done') backupNowMessage = '✓ Copie faite.';
+		backingUp = false;
+	}
 
 	async function browse() {
 		const folder = await open({
@@ -45,7 +93,11 @@
 		await appState.saveSettings({
 			imagesFolder: imagesFolder.trim(),
 			weatherMarginHours: Number(weatherMarginHours),
-			fontScale
+			fontScale,
+			autoBackupEnabled,
+			autoBackupFolder: autoBackupFolder.trim(),
+			autoBackupFrequency,
+			autoBackupKeep: Number(autoBackupKeep)
 		});
 		saving = false;
 	}
@@ -133,6 +185,75 @@
 					<p class="text-[11px] text-surface-400 leading-relaxed">
 						La météo est récupérée sur Open-Meteo pour le créneau des observations de la nuit, élargi de cette marge
 						avant et après. Les valeurs saisies ou corrigées à la main ne sont jamais écrasées.
+					</p>
+				</section>
+
+				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
+					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Sauvegarde automatique</span>
+					<label class="flex items-center gap-2 text-xs text-white font-bold cursor-pointer select-none">
+						<input type="checkbox" class="w-4 h-4" bind:checked={autoBackupEnabled} />
+						Sauvegarder la base automatiquement
+					</label>
+
+					<div class="space-y-3" class:opacity-50={!autoBackupEnabled}>
+						<label for="settings-backup-folder" class="block text-xs text-white font-bold">Dossier des sauvegardes</label>
+						<div class="flex gap-2">
+							<input
+								id="settings-backup-folder"
+								type="text"
+								class="form-input flex-1"
+								bind:value={autoBackupFolder}
+								placeholder="Par exemple un dossier OneDrive ou une clé USB"
+							/>
+							<button onclick={browseBackupFolder} class="btn-secondary text-xs whitespace-nowrap">Parcourir…</button>
+						</div>
+
+						<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+							<div class="flex items-center gap-3">
+								<label for="settings-backup-frequency" class="text-xs text-white font-bold">Quand</label>
+								<select id="settings-backup-frequency" class="form-input" bind:value={autoBackupFrequency}>
+									{#each FREQUENCY_CHOICES as choice (choice.value)}
+										<option value={choice.value}>{choice.label}</option>
+									{/each}
+								</select>
+							</div>
+							<div class="flex items-center gap-3">
+								<label for="settings-backup-keep" class="text-xs text-white font-bold">Copies gardées</label>
+								<select id="settings-backup-keep" class="form-input" style="width: 6rem" bind:value={autoBackupKeep}>
+									{#each KEEP_CHOICES as keep (keep)}
+										<option value={keep}>{keep}</option>
+									{/each}
+								</select>
+							</div>
+						</div>
+					</div>
+
+					<div class="flex flex-wrap items-center gap-3">
+						<button
+							onclick={backupNow}
+							disabled={backingUp || !autoBackupFolder.trim()}
+							class="btn-secondary text-xs whitespace-nowrap disabled:opacity-40"
+						>{backingUp ? 'Copie en cours…' : 'Sauvegarder maintenant'}</button>
+						<span class="text-[11px] text-surface-300">
+							{#if backupNowMessage}
+								<strong class="text-white">{backupNowMessage}</strong>
+							{/if}
+							Dernière sauvegarde :
+							{appState.settings.autoBackupLast ? formatBackupDate(appState.settings.autoBackupLast) : 'aucune pour l’instant'}
+						</span>
+					</div>
+
+					{#if appState.settings.autoBackupError}
+						<p class="text-[11px] text-white bg-[#3a2a12] border border-[#a16207] rounded p-2 leading-relaxed">
+							<strong>⚠ Dernier échec :</strong>
+							{appState.settings.autoBackupError}
+						</p>
+					{/if}
+
+					<p class="text-[11px] text-surface-400 leading-relaxed">
+						Une copie de la base est rangée dans ce dossier. « Une fois par jour » : à la première ouverture de la
+						journée, ou à la fermeture. Au-delà du nombre de copies choisi, les plus anciennes sont supprimées. Les
+						images ne sont pas incluses : la base ne contient que leur emplacement.
 					</p>
 				</section>
 			</div>

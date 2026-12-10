@@ -180,6 +180,20 @@ class SettingsSchema(BaseModel):
     weatherMarginHours: int = 1
     # Taille du texte de toute l'app, en pourcentage de la taille normale
     fontScale: int = 100
+    # Sauvegarde automatique de la base dans un dossier choisi
+    autoBackupEnabled: bool = False
+    autoBackupFolder: str = ""
+    autoBackupFrequency: str = "daily"  # "close" (à chaque fermeture), "daily", "weekly"
+    autoBackupKeep: int = 10            # nombre de copies gardées dans le dossier
+    # En lecture seule : date de la dernière sauvegarde réussie, et dernière erreur
+    autoBackupLast: str = ""
+    autoBackupError: str = ""
+
+class AutoBackupRequest(BaseModel):
+    # "startup" et "closing" : selon les réglages ; "now" : tout de suite, avec le dossier donné
+    moment: str
+    folder: Optional[str] = None
+    keep: Optional[int] = None
 
 # Relevé météo horaire d'une session (une nuit dans un lieu)
 class WeatherReadingSchema(BaseModel):
@@ -237,6 +251,71 @@ def backup_db(destination: str):
         target.close()
         source.close()
     os.replace(temp_path, destination)
+
+AUTO_BACKUP_FREQUENCIES = ("close", "daily", "weekly")
+AUTO_BACKUP_KEEPS = (5, 10, 20, 50)
+AUTO_BACKUP_PREFIX = "allnightlong-auto-"
+
+def auto_backup_due(frequency: str, last: str, moment: str, now: datetime) -> bool:
+    """« À chaque fermeture » : seulement en fermant. Chaque jour / semaine : au démarrage ou en fermant, si c'est l'heure."""
+    if frequency == "close":
+        return moment == "closing"
+    if not last:
+        return True
+    try:
+        previous = datetime.strptime(last, "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return True
+    if frequency == "daily":
+        return previous.date() != now.date()
+    return now - previous >= timedelta(days=7)
+
+def prune_auto_backups(folder: Path, keep: int):
+    # Noms horodatés : l'ordre alphabétique est l'ordre chronologique
+    copies = sorted(folder.glob(f"{AUTO_BACKUP_PREFIX}*.db"))
+    for old in copies[:-keep]:
+        old.unlink()
+
+def run_auto_backup(request: "AutoBackupRequest") -> dict:
+    conn = connect()
+    settings = settings_from_db(conn)
+    conn.close()
+    now = datetime.now()
+    if request.moment == "now":
+        folder_text = (request.folder if request.folder is not None else settings.autoBackupFolder).strip()
+        keep = request.keep if request.keep in AUTO_BACKUP_KEEPS else settings.autoBackupKeep
+    else:
+        if not settings.autoBackupEnabled:
+            return {"status": "skipped"}
+        if not auto_backup_due(settings.autoBackupFrequency, settings.autoBackupLast, request.moment, now):
+            return {"status": "skipped"}
+        folder_text = settings.autoBackupFolder
+        keep = settings.autoBackupKeep
+
+    folder = Path(folder_text)
+    error = ""
+    destination = folder / f"{AUTO_BACKUP_PREFIX}{now.strftime('%Y-%m-%d_%H%M%S')}.db"
+    if not folder_text:
+        error = "Aucun dossier de sauvegarde choisi."
+    elif not folder.is_dir():
+        error = f"Dossier introuvable : {folder_text}. Le disque ou la clé USB est-il branché ?"
+    else:
+        try:
+            backup_db(str(destination))
+            prune_auto_backups(folder, keep)
+        except (OSError, sqlite3.Error) as err:
+            error = f"Copie impossible dans {folder_text} : {err}"
+
+    conn = connect()
+    cursor = conn.cursor()
+    if not error:
+        write_setting(cursor, "auto_backup_last", now.strftime("%Y-%m-%d %H:%M:%S"))
+    write_setting(cursor, "auto_backup_error", f"{now.strftime('%Y-%m-%d %H:%M')} — {error}" if error else "")
+    conn.commit()
+    conn.close()
+    if error:
+        return {"status": "error", "detail": error}
+    return {"status": "done", "path": str(destination)}
 
 def backup_before_migration(version: int):
     backup_dir = Path(DB_PATH).parent / "backups"
@@ -302,6 +381,24 @@ def images_folder(conn) -> str:
     return read_setting(conn, "images_folder")
 
 FONT_SCALES = (90, 100, 115, 130)
+
+def settings_from_db(conn) -> "SettingsSchema":
+    frequency = read_setting(conn, "auto_backup_frequency", "daily")
+    try:
+        keep = int(read_setting(conn, "auto_backup_keep", "10"))
+    except ValueError:
+        keep = 10
+    return SettingsSchema(
+        imagesFolder=images_folder(conn),
+        weatherMarginHours=weather_margin(conn),
+        fontScale=font_scale(conn),
+        autoBackupEnabled=read_setting(conn, "auto_backup_enabled", "0") == "1",
+        autoBackupFolder=read_setting(conn, "auto_backup_folder"),
+        autoBackupFrequency=frequency if frequency in AUTO_BACKUP_FREQUENCIES else "daily",
+        autoBackupKeep=keep if keep in AUTO_BACKUP_KEEPS else 10,
+        autoBackupLast=read_setting(conn, "auto_backup_last"),
+        autoBackupError=read_setting(conn, "auto_backup_error"),
+    )
 
 def font_scale(conn) -> int:
     try:
@@ -715,6 +812,12 @@ def export_database(request: ExportRequest):
         raise HTTPException(status_code=500, detail=str(err))
     return {"status": "success"}
 
+@app.post("/api/backup/auto")
+def auto_backup(request: AutoBackupRequest):
+    if request.moment not in ("startup", "closing", "now"):
+        raise HTTPException(status_code=422, detail="Moment de sauvegarde inconnu.")
+    return run_auto_backup(request)
+
 @app.get("/api/targets", response_model=List[TargetSchema])
 def get_targets():
     conn = connect()
@@ -937,7 +1040,7 @@ def delete_observation(obs_id: int):
 @app.get("/api/settings", response_model=SettingsSchema)
 def get_settings():
     conn = connect()
-    settings = SettingsSchema(imagesFolder=images_folder(conn), weatherMarginHours=weather_margin(conn), fontScale=font_scale(conn))
+    settings = settings_from_db(conn)
     conn.close()
     return settings
 
@@ -950,12 +1053,24 @@ def save_settings(settings: SettingsSchema):
         raise HTTPException(status_code=422, detail="La marge météo doit être comprise entre 0 et 6 heures.")
     if settings.fontScale not in FONT_SCALES:
         raise HTTPException(status_code=422, detail="Taille du texte inconnue.")
+    backup_folder = settings.autoBackupFolder.strip()
+    if settings.autoBackupFrequency not in AUTO_BACKUP_FREQUENCIES or settings.autoBackupKeep not in AUTO_BACKUP_KEEPS:
+        raise HTTPException(status_code=422, detail="Réglage de sauvegarde automatique inconnu.")
+    if settings.autoBackupEnabled:
+        if not backup_folder:
+            raise HTTPException(status_code=422, detail="Choisissez le dossier où ranger les sauvegardes automatiques.")
+        if not os.path.isabs(backup_folder) or not os.path.isdir(backup_folder):
+            raise HTTPException(status_code=422, detail=f"Le dossier des sauvegardes est introuvable : {backup_folder}")
     conn = connect()
     cursor = conn.cursor()
     previous = images_folder(conn)
     write_setting(cursor, "images_folder", folder)
     write_setting(cursor, "weather_margin_hours", str(settings.weatherMarginHours))
     write_setting(cursor, "font_scale", str(settings.fontScale))
+    write_setting(cursor, "auto_backup_enabled", "1" if settings.autoBackupEnabled else "0")
+    write_setting(cursor, "auto_backup_folder", backup_folder)
+    write_setting(cursor, "auto_backup_frequency", settings.autoBackupFrequency)
+    write_setting(cursor, "auto_backup_keep", str(settings.autoBackupKeep))
     # Les chemins déjà relatifs suivent le nouveau dossier (changement de lettre de disque) ;
     # les chemins complets qui se trouvent dans ce dossier deviennent relatifs.
     # Sans dossier, les chemins relatifs redeviennent complets d'après l'ancien dossier.
@@ -966,8 +1081,9 @@ def save_settings(settings: SettingsSchema):
     for target_id, path in cursor.execute("SELECT id, image_ref FROM targets").fetchall():
         cursor.execute("UPDATE targets SET image_ref = ? WHERE id = ?", (convert(path or ""), target_id))
     conn.commit()
+    saved = settings_from_db(conn)
     conn.close()
-    return SettingsSchema(imagesFolder=folder, weatherMarginHours=settings.weatherMarginHours, fontScale=settings.fontScale)
+    return saved
 
 
 # ================= LIEUX =================
