@@ -42,6 +42,7 @@
 				<button onclick={() => appState.cancelEditTarget()} class="btn-secondary">Annuler</button>
 				<button onclick={() => appState.deleteTarget()} class="btn-danger">Supprimer</button>
 			{:else}
+				<button onclick={() => appState.openTargetReport(target)} class="btn-secondary text-xs" title="Dossier PDF : la cible, l'historique et la fiche de chaque observation">Dossier PDF…</button>
 				<button onclick={() => appState.startEditTarget()} class="btn-secondary text-xs">Modifier la cible</button>
 			{/if}
 		</div>

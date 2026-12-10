@@ -12,7 +12,10 @@
 			{title}
 			<span class="text-surface-400 font-normal normal-case tracking-normal ml-2">{list.length} observation{list.length > 1 ? 's' : ''}</span>
 		</h2>
-		<button onclick={() => appState.createNewObservation(null)} class="btn-primary text-xs">+ Nouveau rapport</button>
+		<div class="flex gap-2">
+			<button onclick={() => appState.openPeriodReport()} class="btn-secondary text-xs" title="Carnet PDF : résumé, sommaire et fiche de chaque observation d'une période">Carnet PDF…</button>
+			<button onclick={() => appState.createNewObservation(null)} class="btn-primary text-xs">+ Nouveau rapport</button>
+		</div>
 	</div>
 
 	<div class="flex-1 min-h-0 overflow-y-auto">

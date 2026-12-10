@@ -8,6 +8,7 @@
 	import ObservationHistory from '$lib/components/ObservationHistory.svelte';
 	import ObservationDetail from '$lib/components/ObservationDetail.svelte';
 	import MapModal from '$lib/components/MapModal.svelte';
+	import ReportModal from '$lib/components/ReportModal.svelte';
 	import LocationModal from '$lib/components/LocationModal.svelte';
 	import ObservationBoard from '$lib/components/ObservationBoard.svelte';
 	import TargetSheetModal from '$lib/components/TargetSheetModal.svelte';
@@ -55,6 +56,7 @@
 
 <!-- 3. MODALES (OVERLAY) -->
 <MapModal />
+<ReportModal />
 <ObservationDetail />
 <LocationsModal />
 <LocationModal />

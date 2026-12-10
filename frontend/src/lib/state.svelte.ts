@@ -445,6 +445,11 @@ class AppState {
 	showMapModal = $state(false);
 	// Image calée d'un rapport à superposer : la carte s'ouvre centrée sur elle, pas sur la cible
 	mapOverlayImage = $state<{ image: ObservationImage; title: string } | null>(null);
+	// Document PDF en préparation : fiche d'une observation, dossier d'une cible ou carnet d'une période
+	// (dates « AAAA-MM-JJ », vides : sans limite)
+	reportRequest = $state<
+		{ kind: 'observation'; obs: any } | { kind: 'target'; target: any } | { kind: 'period'; from: string; to: string } | null
+	>(null);
 	showSettings = $state(false);
 	showChecks = $state(false);
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
@@ -592,6 +597,50 @@ class AppState {
 	closeMap() {
 		this.showMapModal = false;
 		this.mapOverlayImage = null;
+	}
+
+	openReport(obs: any) {
+		this.reportRequest = { kind: 'observation', obs };
+	}
+
+	openTargetReport(target: any) {
+		this.reportRequest = { kind: 'target', target };
+	}
+
+	// Carnet : le mois affiché dans l'onglet Observations, sinon l'année de la dernière observation
+	openPeriodReport() {
+		let from = '', to = '';
+		if (this.observationMonth) {
+			const [y, m] = this.observationMonth.split('-').map(Number);
+			from = `${this.observationMonth}-01`;
+			to = `${this.observationMonth}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+		} else {
+			const year = String(this.observationsByDate[0]?.start ?? '').slice(0, 4);
+			if (year) [from, to] = [`${year}-01-01`, `${year}-12-31`];
+		}
+		this.reportRequest = { kind: 'period', from, to };
+	}
+
+	closeReport() {
+		this.reportRequest = null;
+	}
+
+	// Document PDF compilé par le backend (Typst) : le fichier pour l'aperçu, ou enregistré dans path
+	async reportPdf(kind: string, data: unknown): Promise<Blob> {
+		const res = await apiFetch(`/report/${kind}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ data })
+		});
+		return res.blob();
+	}
+
+	async saveReportPdf(kind: string, data: unknown, path: string) {
+		await apiFetch(`/report/${kind}`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ data, path })
+		});
 	}
 
 	// --- APPELS API (COMMUNICATION AVEC LE PYTHON) ---
