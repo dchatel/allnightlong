@@ -8,11 +8,23 @@
 <script lang="ts">
 	import { save as saveDialog, message } from '@tauri-apps/plugin-dialog';
 	import { appState } from '$lib/state.svelte';
-	import { observationReport } from '$lib/reportData';
+	import { observationReport, targetReport } from '$lib/reportData';
 
-	// Fiche PDF d'une observation : options à gauche, aperçu du PDF (lecteur de WebView2) à droite.
+	// Fiche PDF d'une observation ou dossier d'une cible : options à gauche, aperçu du PDF (lecteur de
+	// WebView2) à droite.
 
-	let obs = $derived(appState.reportObservation);
+	let request = $derived(appState.reportRequest);
+	let heading = $derived(
+		!request ? '' :
+		request.kind === 'observation'
+			? `Fiche PDF — ${appState.observationTargetNames(request.obs) || 'Observation'}`
+			: `Dossier PDF — ${request.target.name}`
+	);
+
+	function buildData(current: ReportOptions) {
+		if (!request) throw new Error('Aucun document');
+		return request.kind === 'observation' ? observationReport(request.obs, current) : targetReport(request.target, current);
+	}
 	let pdfUrl = $state<string | null>(null);
 	let error = $state('');
 	let busy = $state(false);
@@ -32,13 +44,14 @@
 	];
 
 	$effect(() => {
-		if (!obs) return;
+		if (!request) return;
+		const kind = request.kind;
 		const current = { ...options };
 		const id = ++generation;
 		busy = true;
 		const timer = setTimeout(async () => {
 			try {
-				const blob = await appState.observationPdf(await observationReport(obs, current));
+				const blob = await appState.reportPdf(kind, await buildData(current));
 				if (id !== generation) return;
 				if (pdfUrl) URL.revokeObjectURL(pdfUrl);
 				pdfUrl = URL.createObjectURL(blob);
@@ -59,19 +72,20 @@
 		appState.closeReport();
 	}
 
-	// « 2026-03-02 M 42 - M 43.pdf » : caractères interdits dans un nom de fichier Windows retirés
+	// « 2026-03-02 M 42 - M 43.pdf », « Dossier M 42.pdf » : caractères interdits sous Windows retirés
 	function defaultName() {
-		const date = (obs?.start ?? '').slice(0, 10);
-		const names = appState.observationTargetNames(obs) || 'Observation';
-		return `${date} ${names}`.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ') + '.pdf';
+		const base = request?.kind === 'observation'
+			? `${(request.obs.start ?? '').slice(0, 10)} ${appState.observationTargetNames(request.obs) || 'Observation'}`
+			: `Dossier ${request?.target.name ?? ''}`;
+		return base.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ') + '.pdf';
 	}
 
 	async function savePdf() {
 		const path = await saveDialog({ defaultPath: defaultName(), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-		if (!path) return;
+		if (!path || !request) return;
 		saving = true;
 		try {
-			await appState.saveObservationPdf(await observationReport(obs, { ...options }), path);
+			await appState.saveReportPdf(request.kind, await buildData({ ...options }), path);
 		} catch (err) {
 			await message((err as Error).message, { title: 'Fiche PDF non enregistrée', kind: 'error' });
 		} finally {
@@ -80,17 +94,17 @@
 	}
 </script>
 
-<svelte:window onkeydown={(e) => obs && e.key === 'Escape' && close()} />
+<svelte:window onkeydown={(e) => request && e.key === 'Escape' && close()} />
 
-{#if obs}
+{#if request}
 	<div class="fixed inset-0 bg-black/85 backdrop-blur-md z-70 flex items-center justify-center p-8">
 		<div class="bg-[#161618] border border-[#333] rounded-xl w-full h-full max-w-7xl flex flex-col overflow-hidden shadow-2xl">
 			<div class="h-14 border-b border-[#333] bg-[#1a1a1d] px-6 flex items-center justify-between shrink-0 select-none">
 				<h2 class="text-sm font-bold uppercase tracking-widest text-white truncate">
-					Fiche PDF <span class="text-indigo-300">— {appState.observationTargetNames(obs) || 'Observation'}</span>
+					{heading}
 				</h2>
 				<div class="flex items-center gap-2">
-					<button onclick={savePdf} disabled={saving || !!error} class="btn-primary text-xs">
+					<button onclick={savePdf} disabled={saving || busy || !!error} class="btn-primary text-xs">
 						{saving ? 'Enregistrement…' : 'Enregistrer le PDF…'}
 					</button>
 					<button

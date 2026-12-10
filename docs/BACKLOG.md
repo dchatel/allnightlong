@@ -59,7 +59,7 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 - [ ] PDF avec Typst, compilé par le backend (paquet Python `typst`, Apache 2.0 : +29 Mo à l'exécutable, +0,6 s au démarrage, accepté). Toutes les données de l'observation, pas seulement celles de la première page. Fenêtre d'export avec aperçu du PDF (lecteur de WebView2) ; style, format, lieu affiché ou non, vignettes.
   - [x] Fiche d'une observation, style A « carnet classique », A4 et A5 : photo et chiffres, notes, cibles (hauteurs calculées, distance à la Lune), graphique de hauteur avec horizon du lieu, nuit, météo horaire, images avec calage et objets du champ.
   - [x] Styles B « fiche technique » (bandeau, cases de chiffres, graphique de hauteur en première page) et C « magazine » (grande photo recadrée, titre posé dessus), en Segoe UI du système (Arial en secours) : pas de police à embarquer.
-  - [ ] Dossier d'une cible : page de garde, historique de ses observations et intégration cumulée, puis une fiche compacte par observation.
+  - [x] Dossier d'une cible : page de garde (caractéristiques, image de référence ou dernière favorite, notes), historique de ses observations et intégration cumulée, puis la fiche complète de chaque observation, dans le style choisi, chacune sur une nouvelle page. Signets PDF par observation.
   - [ ] Carnet d'une période : page de garde, sommaire cliquable, résumé (nuits, cibles, intégration, lieux), puis une fiche par observation, chacune commençant sur une nouvelle page.
   - [ ] Vider le cache des images réduites (`report-cache` à côté de la base) quand il grossit.
 - [ ] Tableau CSV : une ligne par observation et par cible (date, lieu, Bortle, poses, intégration, filtre…), pour un tableur.
@@ -92,6 +92,6 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fiche d'une observation faite, styles A, B, C ; puis dossier, carnet), puis CSV, puis le petit lot « Partager ».
+3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fiche d'une observation et dossier d'une cible faits, styles A, B, C ; puis carnet), puis CSV, puis le petit lot « Partager ».
 4. Créneau utile et temps cumulé par cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.

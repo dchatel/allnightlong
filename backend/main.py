@@ -1758,11 +1758,11 @@ class ReportRequest(BaseModel):
     # Fichier où enregistrer le PDF ; absent : le PDF est renvoyé (aperçu)
     path: Optional[str] = None
 
-@app.post("/api/report/observation")
-def report_observation(request: ReportRequest):
+@app.post("/api/report/{kind}")
+def report_pdf(kind: str, request: ReportRequest):
     work = Path(DB_PATH).parent / "report-cache"
     try:
-        pdf = report.compile_observation(request.data, work)
+        pdf = report.compile_report(kind, request.data, work)
     except report.ReportError as err:
         raise HTTPException(status_code=422, detail=str(err))
     if not request.path:

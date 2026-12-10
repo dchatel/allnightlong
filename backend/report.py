@@ -78,8 +78,14 @@ def _prepare_images(observation: dict, all_images: bool, cache: Path):
         image.pop("path", None)
 
 
-def compile_observation(data: dict, work: Path) -> bytes:
-    """PDF de la fiche d'une observation (data : voir frontend/src/lib/reportData.ts)."""
+# Gabarit de chaque type de document
+KINDS = {"observation": "observation.typ", "target": "target.typ"}
+
+
+def compile_report(kind: str, data: dict, work: Path) -> bytes:
+    """PDF d'un document (data : voir frontend/src/lib/reportData.ts)."""
+    if kind not in KINDS:
+        raise ReportError(f"Type de document inconnu : {kind}")
     images = work / "images"
     jobs = work / "jobs"
     templates = work / "templates"
@@ -89,12 +95,21 @@ def compile_observation(data: dict, work: Path) -> bytes:
     for template in TEMPLATES.glob("*.typ"):
         shutil.copyfile(template, templates / template.name)
 
-    options = data.get("options", {})
-    _prepare_images(data.get("observation", {}), bool(options.get("allImages")), images)
+    all_images = bool(data.get("options", {}).get("allImages"))
+    observations = data.get("observations", [])
+    if "observation" in data:
+        observations = [data["observation"], *observations]
+    for observation in observations:
+        _prepare_images(observation, all_images, images)
+    target = data.get("target")
+    if target is not None:
+        cover = target.pop("coverPath", "")
+        target["cover"] = _reduced_image(cover, MAIN_IMAGE_PX, images) if cover else ""
+
     job = jobs / f"{uuid.uuid4().hex}.json"
     job.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     try:
-        return typst.compile(str(templates / "observation.typ"), root=str(work), sys_inputs={"data": f"/jobs/{job.name}"})
+        return typst.compile(str(templates / KINDS[kind]), root=str(work), sys_inputs={"data": f"/jobs/{job.name}"})
     except typst.TypstError as err:
         where = " | ".join(getattr(err, "trace", None) or [])
         raise ReportError(f"Gabarit PDF : {err}" + (f" ({where})" if where else ""))

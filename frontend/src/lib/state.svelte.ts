@@ -445,8 +445,8 @@ class AppState {
 	showMapModal = $state(false);
 	// Image calée d'un rapport à superposer : la carte s'ouvre centrée sur elle, pas sur la cible
 	mapOverlayImage = $state<{ image: ObservationImage; title: string } | null>(null);
-	// Observation dont on prépare la fiche PDF
-	reportObservation = $state<any | null>(null);
+	// Document PDF en préparation : fiche d'une observation ou dossier d'une cible
+	reportRequest = $state<{ kind: 'observation'; obs: any } | { kind: 'target'; target: any } | null>(null);
 	showSettings = $state(false);
 	showChecks = $state(false);
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
@@ -597,16 +597,20 @@ class AppState {
 	}
 
 	openReport(obs: any) {
-		this.reportObservation = obs;
+		this.reportRequest = { kind: 'observation', obs };
+	}
+
+	openTargetReport(target: any) {
+		this.reportRequest = { kind: 'target', target };
 	}
 
 	closeReport() {
-		this.reportObservation = null;
+		this.reportRequest = null;
 	}
 
-	// Fiche PDF compilée par le backend (Typst) : le fichier pour l'aperçu, ou enregistrée dans path
-	async observationPdf(data: unknown): Promise<Blob> {
-		const res = await apiFetch('/report/observation', {
+	// Document PDF compilé par le backend (Typst) : le fichier pour l'aperçu, ou enregistré dans path
+	async reportPdf(kind: string, data: unknown): Promise<Blob> {
+		const res = await apiFetch(`/report/${kind}`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ data })
@@ -614,8 +618,8 @@ class AppState {
 		return res.blob();
 	}
 
-	async saveObservationPdf(data: unknown, path: string) {
-		await apiFetch('/report/observation', {
+	async saveReportPdf(kind: string, data: unknown, path: string) {
+		await apiFetch(`/report/${kind}`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ data, path })

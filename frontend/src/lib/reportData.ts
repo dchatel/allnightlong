@@ -1,6 +1,6 @@
 import { Body, Equator, type Observer } from 'astronomy-engine';
 import {
-	appState, formatDate, formatWcsSummary, horizonAt, imageTitle, IMAGE_KINDS,
+	appState, favoriteImage, formatDate, formatWcsSummary, horizonAt, imageTitle, IMAGE_KINDS,
 	parseLegacyCoords, type ObservationImage, type WeatherReading
 } from '$lib/state.svelte';
 import {
@@ -246,5 +246,73 @@ export async function observationReport(obs: any, options: ReportOptions) {
 			notes: obs.notes ?? '',
 			images: imageList
 		}
+	};
+}
+
+// Dossier d'une cible : sa fiche, l'historique de ses observations, puis la fiche de chacune
+export async function targetReport(target: any, options: ReportOptions) {
+	const list = appState.observations
+		.filter(o => (o.targets ?? []).some((row: any) => row.targetId === target.id))
+		.sort((a, b) => String(a.start ?? '').localeCompare(String(b.start ?? '')));
+	const observations = [];
+	for (const obs of list) observations.push((await observationReport(obs, options)).observation);
+
+	// Image de garde : l'image de référence si c'est un fichier local, sinon la favorite de la cible
+	// dans l'observation la plus récente qui en a une
+	let coverPath = '', coverCaption = '';
+	if (target.imageRef && !/^https?:\/\//.test(target.imageRef)) {
+		coverPath = target.imageRef;
+		coverCaption = 'Image de référence';
+	} else {
+		for (const obs of [...list].reverse()) {
+			const image = favoriteImage(obs, target.id);
+			if (image && !image.missing && image.kind !== 'carte') {
+				coverPath = image.path;
+				coverCaption = `${imageTitle(image)} · ${formatDate(obs.start)}`;
+				break;
+			}
+		}
+	}
+
+	const minutes = (obs: any, count: any) => ((Number(count) || 0) * (Number(obs.subExposure) || 0)) / 60;
+	const integration = list.reduce((sum, obs) => sum + minutes(obs, obs.imgGood), 0);
+	const total = list.reduce((sum, obs) => sum + minutes(obs, obs.imgTotal), 0);
+	const locations = [...new Set(observations.map(o => o.location?.label).filter(Boolean))];
+
+	return {
+		options,
+		footer: `All Night Long · dossier ${target.name} · ${formatDate(new Date().toISOString())}`,
+		target: {
+			name: target.name,
+			usualName: target.usualName ?? '',
+			type: target.type ?? '',
+			constellation: target.constellation ?? '',
+			designations: target.otherDesignations ?? '',
+			magnitude: target.magnitude ?? '',
+			surfBrightness: target.surfBrightness ?? '',
+			size: target.size ?? '',
+			ra: target.ra ?? '',
+			dec: target.dec ?? '',
+			notes: target.notes ?? '',
+			coverPath,
+			coverCaption
+		},
+		summary: {
+			count: String(list.length),
+			first: observations[0]?.date ?? '',
+			last: observations.at(-1)?.date ?? '',
+			integration: duration(integration),
+			totalTime: duration(total),
+			locations: locations.join(', ')
+		},
+		history: observations.map(o => ({
+			date: o.date,
+			location: o.location?.label ?? '',
+			duration: o.duration,
+			poses: o.acquisition.total ? `${o.acquisition.total}${o.acquisition.subExposure ? ` × ${o.acquisition.subExposure}` : ''}` : '',
+			integration: o.acquisition.integration,
+			bortle: o.bortle
+		})),
+		observations
 	};
 }

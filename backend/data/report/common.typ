@@ -41,13 +41,13 @@
 }
 
 // Tableau simple : en-tête gris, filets fins entre les lignes
-#let data-table(columns, header, rows, size: 0.85em) = {
+#let data-table(columns, header, rows, size: 0.85em, left-columns: (0,)) = {
   set text(size: size)
   table(
     columns: columns,
     stroke: (x, y) => if y == 0 { (bottom: 0.6pt + hair) } else { (bottom: 0.3pt + wash) },
     inset: (x: 0.35em, y: 0.4em),
-    align: (x, y) => if x == 0 { left } else { right },
+    align: (x, y) => if x in left-columns { left } else { right },
     table.header(..header.map(h => text(fill: muted, h))),
     ..rows.flatten(),
   )
@@ -97,3 +97,30 @@
   items.push([#box(width: 1.2em, height: 0.6em, fill: wash) créneau])
   items.join(h(1.2em))
 }))
+
+// Polices : à empattements (A, fournie par Typst) ou celle du système pour B et C (Segoe UI, sinon Arial)
+#let sans = ("Segoe UI", "Arial", "Libertinus Serif")
+#let text-font(opts) = if opts.style == "a" { "Libertinus Serif" } else { sans }
+#let text-size(opts) = {
+  let a5 = opts.paper == "a5"
+  if opts.style == "a" { if a5 { 8.6pt } else { 10.5pt } } else { if a5 { 7.8pt } else { 9.5pt } }
+}
+
+// Page, pied de page et texte de base d'un document (fiche, dossier, carnet)
+#let document-setup(data, title, body) = {
+  let a5 = data.options.paper == "a5"
+  set document(title: title, author: "All Night Long")
+  set page(
+    paper: if a5 { "a5" } else { "a4" },
+    margin: if a5 { (x: 11mm, top: 12mm, bottom: 14mm) } else { (x: 18mm, top: 17mm, bottom: 18mm) },
+    footer: context {
+      set text(size: 0.72em, fill: muted)
+      data.footer
+      h(1fr)
+      counter(page).display("1 / 1", both: true)
+    },
+  )
+  set text(font: text-font(data.options), lang: "fr", size: text-size(data.options), fill: ink)
+  set par(leading: 0.6em)
+  body
+}
