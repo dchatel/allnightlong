@@ -178,6 +178,8 @@ class SettingsSchema(BaseModel):
     imagesFolder: str = ""
     # Marge (en heures) ajoutée avant et après le créneau des observations pour la météo
     weatherMarginHours: int = 1
+    # Taille du texte de toute l'app, en pourcentage de la taille normale
+    fontScale: int = 100
 
 # Relevé météo horaire d'une session (une nuit dans un lieu)
 class WeatherReadingSchema(BaseModel):
@@ -298,6 +300,15 @@ def write_setting(cursor, key: str, value: str):
 
 def images_folder(conn) -> str:
     return read_setting(conn, "images_folder")
+
+FONT_SCALES = (90, 100, 115, 130)
+
+def font_scale(conn) -> int:
+    try:
+        value = int(read_setting(conn, "font_scale", "100"))
+    except ValueError:
+        return 100
+    return value if value in FONT_SCALES else 100
 
 def weather_margin(conn) -> int:
     try:
@@ -926,7 +937,7 @@ def delete_observation(obs_id: int):
 @app.get("/api/settings", response_model=SettingsSchema)
 def get_settings():
     conn = connect()
-    settings = SettingsSchema(imagesFolder=images_folder(conn), weatherMarginHours=weather_margin(conn))
+    settings = SettingsSchema(imagesFolder=images_folder(conn), weatherMarginHours=weather_margin(conn), fontScale=font_scale(conn))
     conn.close()
     return settings
 
@@ -937,11 +948,14 @@ def save_settings(settings: SettingsSchema):
         raise HTTPException(status_code=422, detail="Le dossier des images doit être un chemin complet (ex. E:\\Astro).")
     if not 0 <= settings.weatherMarginHours <= 6:
         raise HTTPException(status_code=422, detail="La marge météo doit être comprise entre 0 et 6 heures.")
+    if settings.fontScale not in FONT_SCALES:
+        raise HTTPException(status_code=422, detail="Taille du texte inconnue.")
     conn = connect()
     cursor = conn.cursor()
     previous = images_folder(conn)
     write_setting(cursor, "images_folder", folder)
     write_setting(cursor, "weather_margin_hours", str(settings.weatherMarginHours))
+    write_setting(cursor, "font_scale", str(settings.fontScale))
     # Les chemins déjà relatifs suivent le nouveau dossier (changement de lettre de disque) ;
     # les chemins complets qui se trouvent dans ce dossier deviennent relatifs.
     # Sans dossier, les chemins relatifs redeviennent complets d'après l'ancien dossier.
@@ -953,7 +967,7 @@ def save_settings(settings: SettingsSchema):
         cursor.execute("UPDATE targets SET image_ref = ? WHERE id = ?", (convert(path or ""), target_id))
     conn.commit()
     conn.close()
-    return SettingsSchema(imagesFolder=folder, weatherMarginHours=settings.weatherMarginHours)
+    return SettingsSchema(imagesFolder=folder, weatherMarginHours=settings.weatherMarginHours, fontScale=settings.fontScale)
 
 
 # ================= LIEUX =================

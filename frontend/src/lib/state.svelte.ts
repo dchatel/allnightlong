@@ -1,6 +1,7 @@
 // src/lib/state.svelte.ts
 import { dev } from '$app/environment';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { message, save } from '@tauri-apps/plugin-dialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { runChecks } from '$lib/checks';
@@ -8,6 +9,32 @@ import { slide, fade } from 'svelte/transition';
 
 // En production, le port est annoncé par le backend à son démarrage
 let apiUrl = dev ? "http://127.0.0.1:8000/api" : "";
+
+export type Settings = { imagesFolder: string; weatherMarginHours: number; fontScale: number };
+
+// Taille du texte : un zoom de toute la fenêtre (texte, boutons, marges), comme Ctrl + molette.
+// La dernière valeur est gardée en local pour l'appliquer dès l'ouverture, avant que le backend réponde.
+export const FONT_SCALES = [90, 100, 115, 130];
+const FONT_SCALE_KEY = 'allnightlong.fontScale';
+
+export async function applyFontScale(percent: number) {
+	try {
+		await getCurrentWebview().setZoom(percent / 100);
+	} catch {
+		// Hors de Tauri (aperçu dans un navigateur)
+		document.documentElement.style.setProperty('zoom', String(percent / 100));
+	}
+}
+
+function rememberFontScale(percent: number) {
+	localStorage.setItem(FONT_SCALE_KEY, String(percent));
+	return applyFontScale(percent);
+}
+
+if (typeof window !== 'undefined') {
+	const remembered = Number(localStorage.getItem(FONT_SCALE_KEY));
+	if (FONT_SCALES.includes(remembered) && remembered !== 100) applyFontScale(remembered);
+}
 
 const BACKEND_TIMEOUT_MS = 60000;
 const BACKEND_LOG_LINES = 15;
@@ -267,7 +294,7 @@ class AppState {
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
 	dismissedChecks = $state<string[]>([]);
 	allWeather = $state<(WeatherReading & { sessionId: number })[]>([]);
-	settings = $state({ imagesFolder: '', weatherMarginHours: 1 });
+	settings = $state<Settings>({ imagesFolder: '', weatherMarginHours: 1, fontScale: 100 });
 
 	// Relevés météo par session, et état de leur récupération ("" = rien en cours)
 	weatherBySession = $state<Record<number, WeatherReading[]>>({});
@@ -464,12 +491,13 @@ class AppState {
 		try {
 			const res = await apiFetch('/settings');
 			this.settings = await res.json();
+			await rememberFontScale(this.settings.fontScale);
 		} catch (err) {
 			await showApiError('Chargement des réglages impossible', err);
 		}
 	}
 
-	async saveSettings(settings: { imagesFolder: string; weatherMarginHours: number }) {
+	async saveSettings(settings: Settings) {
 		try {
 			const res = await apiFetch('/settings', {
 				method: 'POST',
@@ -477,6 +505,7 @@ class AppState {
 				body: JSON.stringify(settings)
 			});
 			this.settings = await res.json();
+			await rememberFontScale(this.settings.fontScale);
 			this.showSettings = false;
 			// Les chemins d'images ont pu changer de forme : on relit ce qui les affiche
 			await Promise.all([this.loadTargets(), this.loadObservations()]);
