@@ -33,8 +33,9 @@
   align(center + horizon, text(fill: muted, message)),
 )
 
-#let photo(file, height: auto) = if filled(file) {
-  image(file, width: 100%, height: height, fit: "contain")
+// fit "cover" : la photo remplit le cadre, recadrée (style C)
+#let photo(file, height: auto, fit: "contain") = if filled(file) {
+  image(file, width: 100%, height: height, fit: fit)
 } else {
   placeholder(if height == auto { 5cm } else { height }, [Pas d'image])
 }

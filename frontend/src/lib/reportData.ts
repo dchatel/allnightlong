@@ -11,7 +11,7 @@ import {
 // Typst ne fait que placer les textes). Les calculs astronomiques sont faits ici, avec astronomy-engine.
 
 export type ReportPaper = 'a4' | 'a5';
-export type ReportStyle = 'a';
+export type ReportStyle = 'a' | 'b' | 'c';
 
 export interface ReportOptions {
 	style: ReportStyle;

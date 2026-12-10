@@ -20,6 +20,12 @@
 	// Seule la dernière compilation demandée s'affiche
 	let generation = 0;
 
+	const STYLES: { value: ReportOptions['style']; label: string; hint: string }[] = [
+		{ value: 'a', label: 'A · Carnet classique', hint: 'Petite photo à côté des données, police à empattements.' },
+		{ value: 'b', label: 'B · Fiche technique', hint: 'Bandeau, cases de chiffres et graphique de hauteur en première page.' },
+		{ value: 'c', label: 'C · Magazine', hint: 'Grande photo recadrée avec le titre, chiffres-clés.' }
+	];
+
 	const PAPERS: { value: ReportOptions['paper']; label: string }[] = [
 		{ value: 'a4', label: 'A4' },
 		{ value: 'a5', label: 'A5 (carnet)' }
@@ -99,10 +105,20 @@
 				<aside class="w-64 shrink-0 border-r border-[#333] p-5 space-y-6 overflow-y-auto text-sm">
 					<section>
 						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Style</h3>
-						<div class="rounded-lg border-2 border-indigo-400 bg-[#1e1e21] px-3 py-2 font-bold text-white">
-							✓ A · Carnet classique
+						<div class="flex flex-col gap-1.5">
+							{#each STYLES as item (item.value)}
+								{@const selected = options.style === item.value}
+								<button
+									type="button"
+									onclick={() => (options.style = item.value)}
+									aria-pressed={selected}
+									class="text-left rounded-lg px-3 py-1.5 border-2 {selected ? 'border-indigo-400 bg-[#1e1e21] text-white' : 'border-[#333] text-surface-300 hover:border-surface-500'}"
+								>
+									<span class:font-bold={selected}>{selected ? '✓ ' : ''}{item.label}</span>
+									<span class="block text-[11px] text-surface-500">{item.hint}</span>
+								</button>
+							{/each}
 						</div>
-						<p class="text-[11px] text-surface-500 mt-1.5">Les styles « Fiche technique » et « Magazine » suivront.</p>
 					</section>
 
 					<section>
