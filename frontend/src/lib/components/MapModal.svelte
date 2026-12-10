@@ -61,7 +61,9 @@
 		return appState.activeTarget ? getAladinTarget(appState.activeTarget) : 'M42';
 	}
 
-	function showOverlay(overlay: Overlay) {
+	// La vue (centre, zoom) reste celle de l'utilisateur ; fit : cadrer sur l'image une fois chargée,
+	// seulement à l'ouverture depuis un rapport (« Centrer » le fait sinon à la demande)
+	function showOverlay(overlay: Overlay, fit = false) {
 		if (!aladin || !overlay.image.wcs) return;
 		shownKey = overlay.key;
 		overlayStatus = 'loading';
@@ -74,6 +76,7 @@
 			successCallback: (ra: number, dec: number, fov: number) => {
 				if (shownKey !== overlay.key) return;
 				overlayStatus = 'ready';
+				if (!fit) return;
 				aladin.gotoRaDec(ra, dec);
 				aladin.setFoV(fov * 1.15);
 			},
@@ -124,7 +127,7 @@
 					showLayersControl: true
 				});
 				aladinReady = true;
-				if (appState.mapOverlayImage && displayable.length) showOverlay(displayable[0]);
+				if (appState.mapOverlayImage && displayable.length) showOverlay(displayable[0], true);
 			})
 			.catch((err) => {
 				console.error("Erreur d'initialisation d'Aladin:", err);

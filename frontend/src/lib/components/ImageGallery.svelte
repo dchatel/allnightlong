@@ -8,6 +8,7 @@
 	import ImageFrame from '$lib/components/ImageFrame.svelte';
 	import ImagePicker from '$lib/components/ImagePicker.svelte';
 	import ImageCompare from '$lib/components/ImageCompare.svelte';
+	import FieldObjects from '$lib/components/FieldObjects.svelte';
 	import { canOverlay } from '$lib/aladinOverlay';
 
 	// Images d'une observation, dans la colonne de droite du rapport.
@@ -331,6 +332,7 @@
 						</p>
 					{/if}
 				</div>
+				<FieldObjects image={selected} {rows} />
 			</div>
 		{/if}
 		<datalist id="img-software-list">{#each SOFTWARE as s (s)}<option value={s}></option>{/each}</datalist>
