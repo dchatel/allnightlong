@@ -90,7 +90,7 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 ## Ordre conseillé
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
-2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fait), CSV (fait), Partager (fait).
+2. ~~Calage FITS, puis superposition Aladin, puis objets dans le champ~~ (fait).
+3. ~~Exports : archive ZIP avec images, PDF Typst, CSV, Partager~~ (fait).
 4. Créneau utile et temps cumulé par cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.
