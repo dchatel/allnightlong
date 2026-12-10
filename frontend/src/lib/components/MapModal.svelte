@@ -12,7 +12,7 @@
 	interface Overlay {
 		key: string;
 		image: ObservationImage;
-		start: string;
+		label: string;
 	}
 
 	let mapError = $state('');
@@ -25,16 +25,19 @@
 	let aladin: any = null;
 	let layer: any = null;
 
-	// Images calées des observations de la cible : celles de la cible et celles du champ entier
-	let overlays = $derived.by(() => {
+	// Ouverte depuis un rapport : cette image seule. Sinon, les images calées des observations de la cible :
+	// celles de la cible et celles du champ entier.
+	let overlays = $derived.by((): Overlay[] => {
+		const fromReport = appState.mapOverlayImage;
+		if (fromReport) return [{ key: 'rapport', image: fromReport.image, label: fromReport.title }];
 		const targetId = appState.activeTarget?.id;
-		const list: Overlay[] = [];
+		const list: (Overlay & { start: string })[] = [];
 		for (const obs of appState.observations) {
 			if (!obs.targets?.some((t: { targetId: number | null }) => t.targetId === targetId)) continue;
 			(obs.images ?? []).forEach((image: ObservationImage, i: number) => {
 				if (!image.wcs || image.missing) return;
 				if (image.targetIds.length && !image.targetIds.includes(targetId as number)) return;
-				list.push({ key: `${obs.id}-${image.id ?? i}`, image, start: String(obs.start ?? '') });
+				list.push({ key: `${obs.id}-${image.id ?? i}`, image, label: formatDate(obs.start), start: String(obs.start ?? '') });
 			});
 		}
 		// Les plus récentes d'abord
@@ -50,6 +53,12 @@
 		if (raHours === null || dec === null) return target.name;
 
 		return `${(raHours * 15).toFixed(6)} ${dec >= 0 ? '+' : ''}${dec.toFixed(6)}`;
+	}
+
+	function initialTarget() {
+		const wcs = appState.mapOverlayImage?.image.wcs;
+		if (wcs) return `${wcs.crval[0].toFixed(6)} ${wcs.crval[1] >= 0 ? '+' : ''}${wcs.crval[1].toFixed(6)}`;
+		return appState.activeTarget ? getAladinTarget(appState.activeTarget) : 'M42';
 	}
 
 	function showOverlay(overlay: Overlay) {
@@ -109,12 +118,13 @@
 				A = lib;
 				aladin = A.aladin(node, {
 					survey: DSS_SURVEY_URL,
-					target: appState.activeTarget ? getAladinTarget(appState.activeTarget) : 'M42',
+					target: initialTarget(),
 					fov: 1.5,
 					showFullscreenControl: false,
 					showLayersControl: true
 				});
 				aladinReady = true;
+				if (appState.mapOverlayImage && displayable.length) showOverlay(displayable[0]);
 			})
 			.catch((err) => {
 				console.error("Erreur d'initialisation d'Aladin:", err);
@@ -134,10 +144,10 @@
 	}
 </script>
 
-{#if appState.showMapModal && appState.activeTarget}
+{#if appState.showMapModal && (appState.mapOverlayImage || appState.activeTarget)}
 	<div
 		transition:fade={{ duration: 150 }}
-		class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-8"
+		class="fixed inset-0 bg-black/85 backdrop-blur-md z-70 flex items-center justify-center p-8"
 	>
 		<div
 			transition:slide={{ duration: 200 }}
@@ -147,11 +157,15 @@
 				<div class="flex items-center space-x-3">
 					<span class="text-xl">🌌</span>
 					<h2 class="text-sm font-bold uppercase tracking-widest text-white">
-						Carte Céleste — {appState.activeTarget.name} ({appState.activeTarget.usualName || 'Inconnu'})
+						{#if appState.mapOverlayImage}
+							Carte Céleste — {appState.mapOverlayImage.title}
+						{:else if appState.activeTarget}
+							Carte Céleste — {appState.activeTarget.name} ({appState.activeTarget.usualName || 'Inconnu'})
+						{/if}
 					</h2>
 				</div>
 				<button
-					onclick={() => appState.showMapModal = false}
+					onclick={() => appState.closeMap()}
 					class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-800 text-surface-400 hover:text-white transition-colors text-lg"
 				>
 					✕
@@ -167,7 +181,7 @@
 					<div use:initAladin class="flex-1 min-w-0 bg-black"></div>
 
 					<aside class="w-72 shrink-0 border-l border-[#333] bg-[#1a1a1d] p-4 flex flex-col gap-3 overflow-y-auto">
-						<span class="text-[10px] uppercase font-bold text-surface-400">Mes images sur la carte</span>
+						<span class="text-[10px] uppercase font-bold text-surface-400">{appState.mapOverlayImage ? 'Image superposée' : 'Mes images sur la carte'}</span>
 
 						{#if displayable.length === 0}
 							<p class="text-xs text-surface-400 leading-relaxed">
@@ -190,7 +204,7 @@
 										<img src={imageSrc(overlay.image.path)} alt="" class="w-12 h-9 shrink-0 rounded object-cover bg-black/40" />
 										<span class="min-w-0 flex-1">
 											<span class="block text-xs text-white truncate {shown ? 'font-bold' : ''}">{imageTitle(overlay.image)}</span>
-											<span class="block text-[10px] text-surface-400 truncate">{formatDate(overlay.start)}</span>
+											<span class="block text-[10px] text-surface-400 truncate">{overlay.label}</span>
 										</span>
 										<span class="shrink-0 text-[10px] {shown ? 'font-bold text-white' : 'text-surface-500'}">
 											{#if shown}{overlayStatus === 'loading' ? '…' : '✓ affichée'}{:else}afficher{/if}

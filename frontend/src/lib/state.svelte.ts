@@ -372,6 +372,8 @@ class AppState {
 	observationOpenedFromTargetId = $state<number | null>(null);
 	isEditingObservation = $state(false);
 	showMapModal = $state(false);
+	// Image calée d'un rapport à superposer : la carte s'ouvre centrée sur elle, pas sur la cible
+	mapOverlayImage = $state<{ image: ObservationImage; title: string } | null>(null);
 	showSettings = $state(false);
 	showChecks = $state(false);
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
@@ -509,6 +511,16 @@ class AppState {
 
 	get activeObservation() {
 		return this.observations.find(o => o.id === this.activeObservationId) || null;
+	}
+
+	showImageOnMap(image: ObservationImage, title: string) {
+		this.mapOverlayImage = { image, title };
+		this.showMapModal = true;
+	}
+
+	closeMap() {
+		this.showMapModal = false;
+		this.mapOverlayImage = null;
 	}
 
 	// --- APPELS API (COMMUNICATION AVEC LE PYTHON) ---
