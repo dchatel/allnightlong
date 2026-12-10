@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 import platform
 from pathlib import Path
@@ -35,6 +35,8 @@ import archive  # noqa: E402
 import align  # noqa: E402
 from PIL import Image  # noqa: E402
 import horizon  # noqa: E402
+# Typst (PDF), chargé au démarrage comme numpy : ≈ 5 ms
+import report  # noqa: E402
 
 # L'encodage Windows par défaut ferait planter print() sur certains noms d'utilisateur
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1748,6 +1750,31 @@ def archive_restore(request: ArchiveRestoreRequest):
 @app.get("/api/archive/job")
 def archive_job():
     return ARCHIVE_JOB.state
+
+
+# ================= FICHES PDF =================
+class ReportRequest(BaseModel):
+    data: dict
+    # Fichier où enregistrer le PDF ; absent : le PDF est renvoyé (aperçu)
+    path: Optional[str] = None
+
+@app.post("/api/report/observation")
+def report_observation(request: ReportRequest):
+    work = Path(DB_PATH).parent / "report-cache"
+    try:
+        pdf = report.compile_observation(request.data, work)
+    except report.ReportError as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    if not request.path:
+        return Response(content=pdf, media_type="application/pdf")
+    temp = f"{request.path}.tmp"
+    try:
+        with open(temp, "wb") as f:
+            f.write(pdf)
+        os.replace(temp, request.path)
+    except OSError as err:
+        raise HTTPException(status_code=422, detail=f"Enregistrement impossible : {err}")
+    return {"path": request.path, "bytes": len(pdf)}
 
 
 # ================= DONNÉES À VÉRIFIER =================

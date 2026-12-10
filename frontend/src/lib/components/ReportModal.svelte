@@ -1,0 +1,153 @@
+<script module lang="ts">
+	import type { ReportOptions } from '$lib/reportData';
+
+	// Les choix restent d'une fiche à l'autre pendant la session
+	let options = $state<ReportOptions>({ style: 'a', paper: 'a4', showLocation: true, allImages: true });
+</script>
+
+<script lang="ts">
+	import { save as saveDialog, message } from '@tauri-apps/plugin-dialog';
+	import { appState } from '$lib/state.svelte';
+	import { observationReport } from '$lib/reportData';
+
+	// Fiche PDF d'une observation : options à gauche, aperçu du PDF (lecteur de WebView2) à droite.
+
+	let obs = $derived(appState.reportObservation);
+	let pdfUrl = $state<string | null>(null);
+	let error = $state('');
+	let busy = $state(false);
+	let saving = $state(false);
+	// Seule la dernière compilation demandée s'affiche
+	let generation = 0;
+
+	const PAPERS: { value: ReportOptions['paper']; label: string }[] = [
+		{ value: 'a4', label: 'A4' },
+		{ value: 'a5', label: 'A5 (carnet)' }
+	];
+
+	$effect(() => {
+		if (!obs) return;
+		const current = { ...options };
+		const id = ++generation;
+		busy = true;
+		const timer = setTimeout(async () => {
+			try {
+				const blob = await appState.observationPdf(await observationReport(obs, current));
+				if (id !== generation) return;
+				if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+				pdfUrl = URL.createObjectURL(blob);
+				error = '';
+			} catch (err) {
+				if (id === generation) error = err instanceof TypeError ? 'Le serveur local ne répond pas.' : (err as Error).message;
+			} finally {
+				if (id === generation) busy = false;
+			}
+		}, 150);
+		return () => clearTimeout(timer);
+	});
+
+	function close() {
+		if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+		pdfUrl = null;
+		error = '';
+		appState.closeReport();
+	}
+
+	// « 2026-03-02 M 42 - M 43.pdf » : caractères interdits dans un nom de fichier Windows retirés
+	function defaultName() {
+		const date = (obs?.start ?? '').slice(0, 10);
+		const names = appState.observationTargetNames(obs) || 'Observation';
+		return `${date} ${names}`.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ') + '.pdf';
+	}
+
+	async function savePdf() {
+		const path = await saveDialog({ defaultPath: defaultName(), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+		if (!path) return;
+		saving = true;
+		try {
+			await appState.saveObservationPdf(await observationReport(obs, { ...options }), path);
+		} catch (err) {
+			await message((err as Error).message, { title: 'Fiche PDF non enregistrée', kind: 'error' });
+		} finally {
+			saving = false;
+		}
+	}
+</script>
+
+<svelte:window onkeydown={(e) => obs && e.key === 'Escape' && close()} />
+
+{#if obs}
+	<div class="fixed inset-0 bg-black/85 backdrop-blur-md z-70 flex items-center justify-center p-8">
+		<div class="bg-[#161618] border border-[#333] rounded-xl w-full h-full max-w-7xl flex flex-col overflow-hidden shadow-2xl">
+			<div class="h-14 border-b border-[#333] bg-[#1a1a1d] px-6 flex items-center justify-between shrink-0 select-none">
+				<h2 class="text-sm font-bold uppercase tracking-widest text-white truncate">
+					Fiche PDF <span class="text-indigo-300">— {appState.observationTargetNames(obs) || 'Observation'}</span>
+				</h2>
+				<div class="flex items-center gap-2">
+					<button onclick={savePdf} disabled={saving || !!error} class="btn-primary text-xs">
+						{saving ? 'Enregistrement…' : 'Enregistrer le PDF…'}
+					</button>
+					<button
+						onclick={close}
+						title="Fermer"
+						class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-800 text-surface-400 hover:text-white transition-colors text-lg ml-2"
+					>✕</button>
+				</div>
+			</div>
+
+			<div class="flex-1 flex min-h-0">
+				<aside class="w-64 shrink-0 border-r border-[#333] p-5 space-y-6 overflow-y-auto text-sm">
+					<section>
+						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Style</h3>
+						<div class="rounded-lg border-2 border-indigo-400 bg-[#1e1e21] px-3 py-2 font-bold text-white">
+							✓ A · Carnet classique
+						</div>
+						<p class="text-[11px] text-surface-500 mt-1.5">Les styles « Fiche technique » et « Magazine » suivront.</p>
+					</section>
+
+					<section>
+						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Format</h3>
+						<div class="flex flex-col gap-1.5">
+							{#each PAPERS as paper (paper.value)}
+								{@const selected = options.paper === paper.value}
+								<button
+									type="button"
+									onclick={() => (options.paper = paper.value)}
+									aria-pressed={selected}
+									class="text-left rounded-lg px-3 py-1.5 border-2 {selected ? 'border-indigo-400 bg-[#1e1e21] font-bold text-white' : 'border-[#333] text-surface-300 hover:border-surface-500'}"
+								>
+									{selected ? '✓ ' : ''}{paper.label}
+								</button>
+							{/each}
+						</div>
+					</section>
+
+					<section class="space-y-2">
+						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Contenu</h3>
+						<label class="flex items-start gap-2 cursor-pointer">
+							<input type="checkbox" bind:checked={options.showLocation} class="mt-0.5" />
+							<span>Afficher le lieu<span class="block text-[11px] text-surface-500">Nom et coordonnées ; à décocher si le PDF doit circuler.</span></span>
+						</label>
+						<label class="flex items-start gap-2 cursor-pointer">
+							<input type="checkbox" bind:checked={options.allImages} class="mt-0.5" />
+							<span>Vignettes de toutes les images<span class="block text-[11px] text-surface-500">Sinon, la photo principale seule ; les autres restent décrites.</span></span>
+						</label>
+					</section>
+				</aside>
+
+				<div class="flex-1 relative bg-[#2a2a2e]">
+					{#if error}
+						<div class="absolute inset-0 flex items-center justify-center p-8">
+							<p class="text-sm text-red-300 max-w-lg whitespace-pre-wrap">⚠ {error}</p>
+						</div>
+					{:else if pdfUrl}
+						<iframe src={pdfUrl} title="Aperçu de la fiche PDF" class="w-full h-full border-0"></iframe>
+					{/if}
+					{#if busy}
+						<div class="absolute top-3 right-6 text-xs bg-black/70 text-surface-200 px-3 py-1 rounded">Mise en page…</div>
+					{/if}
+				</div>
+			</div>
+		</div>
+	</div>
+{/if}

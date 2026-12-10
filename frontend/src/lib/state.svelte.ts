@@ -445,6 +445,8 @@ class AppState {
 	showMapModal = $state(false);
 	// Image calée d'un rapport à superposer : la carte s'ouvre centrée sur elle, pas sur la cible
 	mapOverlayImage = $state<{ image: ObservationImage; title: string } | null>(null);
+	// Observation dont on prépare la fiche PDF
+	reportObservation = $state<any | null>(null);
 	showSettings = $state(false);
 	showChecks = $state(false);
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
@@ -592,6 +594,32 @@ class AppState {
 	closeMap() {
 		this.showMapModal = false;
 		this.mapOverlayImage = null;
+	}
+
+	openReport(obs: any) {
+		this.reportObservation = obs;
+	}
+
+	closeReport() {
+		this.reportObservation = null;
+	}
+
+	// Fiche PDF compilée par le backend (Typst) : le fichier pour l'aperçu, ou enregistrée dans path
+	async observationPdf(data: unknown): Promise<Blob> {
+		const res = await apiFetch('/report/observation', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ data })
+		});
+		return res.blob();
+	}
+
+	async saveObservationPdf(data: unknown, path: string) {
+		await apiFetch('/report/observation', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ data, path })
+		});
 	}
 
 	// --- APPELS API (COMMUNICATION AVEC LE PYTHON) ---

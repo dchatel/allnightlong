@@ -50,7 +50,7 @@ jobs:
           cd backend
           uv add pyinstaller
           # On compile le script en un seul fichier autonome
-          uv run pyinstaller --onefile --name allnightlong-backend --add-data "data/openngc:data/openngc" main.py
+          uv run pyinstaller --onefile --name allnightlong-backend --add-data "data/openngc:data/openngc" --add-data "data/report:data/report" main.py
         shell: bash
 
       # 3. PRÉPARATION DU SIDECAR POUR TAURI

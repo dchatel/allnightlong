@@ -10,5 +10,6 @@ dependencies = [
     "pillow>=13.0.0",
     "pyinstaller>=6.20.0",
     "truststore>=0.10.5",
+    "typst>=0.15.2",
     "uvicorn>=0.47.0",
 ]

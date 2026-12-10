@@ -260,6 +260,7 @@
 						<button onclick={() => appState.cancelEditObservation()} class="btn-secondary text-xs">Annuler</button>
 						<button onclick={() => appState.deleteObservation()} class="btn-danger text-xs">Supprimer</button>
 					{:else}
+						<button onclick={() => appState.openReport(obs)} class="btn-secondary text-xs" title="Fiche PDF de cette observation, à enregistrer ou imprimer">Fiche PDF…</button>
 						<button onclick={() => appState.startEditObservation()} class="btn-secondary text-xs">Modifier ce rapport</button>
 					{/if}
 					<button
