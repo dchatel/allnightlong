@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { appState, parseLegacyCoords, emptyObservationTarget, formatDate, formatDateTime, type ObservationTarget } from '$lib/state.svelte';
+	import { appState, parseLegacyCoords, emptyObservationTarget, formatDate, formatDateTime, pickFitsFile, type ObservationTarget } from '$lib/state.svelte';
 	import { fade, slide } from 'svelte/transition';
-	import { open } from '@tauri-apps/plugin-dialog';
 	import ImageGallery from '$lib/components/ImageGallery.svelte';
 	import WeatherReadings from '$lib/components/WeatherReadings.svelte';
 	import { makeObserver, targetAltitude, targetCoords, utcDate } from '$lib/astro';
@@ -140,8 +139,6 @@
 	let showConflict = $derived(poseConflict.length > 0 && !appState.dismissedChecks.includes(conflictKey));
 
 	// --- PRÉ-REMPLISSAGE DEPUIS UN FITS ---
-	// Dossier du dernier FITS choisi : la fenêtre de choix s'y rouvre (préférence de ce poste seulement)
-	const FITS_DIR_KEY = 'allnightlong.lastFitsDir';
 	let fitsMessage = $state<{ filled: string[]; warnings: string[] } | null>(null);
 	$effect(() => {
 		appState.activeObservationId;
@@ -152,16 +149,8 @@
 	const FILTER_NAMES: Record<string, string> = { LP: 'LP dual bande', IRCUT: 'IRCUT' };
 
 	async function fillFromFits() {
-		let lastDir: string | undefined;
-		try { lastDir = localStorage.getItem(FITS_DIR_KEY) ?? undefined; } catch { /* stockage indisponible */ }
-		const picked = await open({
-			multiple: false,
-			title: 'Choisir le FITS empilé (Stacked_…) de cette observation',
-			defaultPath: lastDir,
-			filters: [{ name: 'FITS du Seestar', extensions: ['fit', 'fits', 'fts'] }]
-		});
-		if (typeof picked !== 'string') return;
-		try { localStorage.setItem(FITS_DIR_KEY, picked.replace(/[\\/][^\\/]*$/, '')); } catch { /* idem */ }
+		const picked = await pickFitsFile('Choisir le FITS empilé (Stacked_…) de cette observation');
+		if (!picked) return;
 
 		const fits = await appState.readFits(picked);
 		if (!fits) return;
@@ -216,9 +205,10 @@
 		if (fits.preview && !form.images.some((i: any) => i.path.toLowerCase() === fits.preview.toLowerCase())) {
 			form.images = [...form.images, {
 				path: fits.preview, kind: 'brute', software: 'Seestar', palette: '', caption: 'Empilement du Seestar',
-				isFavorite: !form.images.some((i: any) => i.isFavorite), targetIds: [], favoriteTargetIds: []
+				isFavorite: !form.images.some((i: any) => i.isFavorite), targetIds: [], favoriteTargetIds: [],
+				wcs: fits.previewWcs, wcsSummary: fits.previewWcsSummary
 			}];
-			filled.push('aperçu du Seestar dans les images');
+			filled.push(fits.previewWcs ? 'aperçu du Seestar dans les images, avec son calage' : 'aperçu du Seestar dans les images');
 		}
 		fitsMessage = { filled, warnings };
 	}

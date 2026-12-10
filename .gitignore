@@ -56,3 +56,6 @@ backend/allnightlong.db
 
 # --- Reprise des données (lot 6) : copies de bases et comptes rendus, données personnelles ---
 migration-out/
+
+# --- Jeux de test générés (images tirées de FITS personnels) ---
+testdata/

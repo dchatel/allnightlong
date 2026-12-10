@@ -2,7 +2,7 @@
 import { dev } from '$app/environment';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { message, save } from '@tauri-apps/plugin-dialog';
+import { message, open, save } from '@tauri-apps/plugin-dialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { runChecks } from '$lib/checks';
 import { slide, fade } from 'svelte/transition';
@@ -143,6 +143,28 @@ export interface ObservationTarget {
 	notes: string;
 }
 
+// Calage astrométrique d'une image (pixels FITS à partir de 1, première ligne en haut), en degrés
+export interface ImageWcs {
+	width: number;
+	height: number;
+	crval: number[];
+	crpix: number[];
+	cd: number[][];
+	source: string;
+	method: string;
+}
+
+// Ce que le calage dit de l'image, calculé par le backend
+export interface WcsSummary {
+	ra: number;
+	dec: number;
+	scale: number; // secondes d'arc par pixel
+	widthDeg: number;
+	heightDeg: number;
+	rotation: number; // degrés, 0 = nord en haut, positif = sens des aiguilles d'une montre
+	mirrored: boolean;
+}
+
 export interface ObservationImage {
 	id?: number;
 	path: string;
@@ -157,6 +179,8 @@ export interface ObservationImage {
 	// Cibles dont c'est la favorite (une favorite par cible)
 	favoriteTargetIds: number[];
 	missing?: boolean;
+	wcs?: ImageWcs | null;
+	wcsSummary?: WcsSummary | null;
 }
 
 export const IMAGE_KINDS: Record<string, string> = {
@@ -229,8 +253,54 @@ export interface FitsSummary {
 	exposure: number;
 	frames: number | null;
 	preview: string;
+	// Calage de l'aperçu du Seestar (même cadrage que le FITS), s'il a pu être lu
+	previewWcs: ImageWcs | null;
+	previewWcsSummary: WcsSummary | null;
 	targetIds: number[];
 	locationId: number | null;
+}
+
+// Choix d'un FITS ; la fenêtre se rouvre dans le dossier du dernier FITS choisi (préférence de ce poste)
+const FITS_DIR_KEY = 'allnightlong.lastFitsDir';
+
+export async function pickFitsFile(title: string): Promise<string | null> {
+	let lastDir: string | undefined;
+	try { lastDir = localStorage.getItem(FITS_DIR_KEY) ?? undefined; } catch { /* stockage indisponible */ }
+	const picked = await open({
+		multiple: false,
+		title,
+		defaultPath: lastDir,
+		filters: [{ name: 'FITS du Seestar', extensions: ['fit', 'fits', 'fts'] }]
+	});
+	if (typeof picked !== 'string') return null;
+	try { localStorage.setItem(FITS_DIR_KEY, picked.replace(/[\\/][^\\/]*$/, '')); } catch { /* idem */ }
+	return picked;
+}
+
+// 83.89 → "5h 35m 34s" ; -5.397 → "−5° 23′ 49″"
+function sexagesimal(value: number) {
+	const total = Math.round(Math.abs(value) * 3600);
+	return [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
+}
+export function formatRa(deg: number) {
+	const [h, m, s] = sexagesimal((((deg % 360) + 360) % 360) / 15);
+	return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+}
+export function formatDec(deg: number) {
+	const [d, m, s] = sexagesimal(deg);
+	return `${deg < 0 ? '−' : '+'}${d}° ${String(m).padStart(2, '0')}′ ${String(s).padStart(2, '0')}″`;
+}
+const decimal = (value: number, digits: number) => value.toFixed(digits).replace('.', ',');
+export function formatWcsSummary(summary: WcsSummary) {
+	const turn = Math.abs(summary.rotation) < 0.5
+		? 'nord en haut'
+		: `nord tourné de ${decimal(Math.abs(summary.rotation), 0)}° ${summary.rotation > 0 ? 'vers la droite' : 'vers la gauche'}`;
+	return {
+		center: `${formatRa(summary.ra)}  ${formatDec(summary.dec)}`,
+		field: `${decimal(summary.widthDeg, 2)}° × ${decimal(summary.heightDeg, 2)}°`,
+		scale: `${decimal(summary.scale, 2)}″ par pixel`,
+		orientation: summary.mirrored ? `${turn}, image en miroir` : turn
+	};
 }
 
 export function emptyObservationTarget(targetId: number | null = null): ObservationTarget {
@@ -502,6 +572,21 @@ Vous pouvez changer le dossier dans les réglages.`,
 	}
 
 	// --- PRÉ-REMPLISSAGE DEPUIS UN FITS ---
+
+	// Calage d'une image à partir de son FITS d'origine (pas enregistré avant le rapport)
+	async calibrateImage(imagePath: string, fitsPath: string): Promise<{ wcs: ImageWcs; wcsSummary: WcsSummary } | null> {
+		try {
+			const res = await apiFetch('/images/calibrate', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ imagePath, fitsPath })
+			});
+			return await res.json();
+		} catch (err) {
+			await showApiError('Calage impossible', err);
+			return null;
+		}
+	}
 
 	async readFits(path: string): Promise<FitsSummary | null> {
 		try {
