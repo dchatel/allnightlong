@@ -27,6 +27,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fits  # noqa: E402
 import wcs  # noqa: E402
+# numpy et Pillow, chargés au démarrage : chargés plus tard depuis un fil du serveur, l'exécutable
+# PyInstaller se bloque au premier calage (≈ 0,15 s de démarrage en plus)
+import align  # noqa: E402
+from PIL import Image  # noqa: E402
 import horizon  # noqa: E402
 
 # L'encodage Windows par défaut ferait planter print() sur certains noms d'utilisateur
@@ -1505,9 +1509,6 @@ def calibrate_from_fits(image_path: Path, fits_path: Path) -> dict:
     étoiles ne suffisent pas (image sans étoiles, très floue) et que l'image a les proportions du FITS,
     on suppose qu'elle a seulement été redimensionnée, en le disant dans la méthode.
     """
-    # Chargés ici : numpy et Pillow ne ralentissent pas le démarrage de l'app
-    import align
-
     calibration = wcs.wcs_from_header(fits.fits_header(fits_path))
     if calibration is None:
         raise ValueError("Ce FITS ne contient pas de calage : le Seestar ne l'a pas résolu, ou c'est une pose isolée.")
@@ -1535,7 +1536,6 @@ def image_dimensions(path: Path) -> tuple:
         return wcs.image_size(path)
     except ValueError:
         # TIFF, WebP… : Pillow lit la taille sans décoder l'image
-        from PIL import Image
         with Image.open(path) as image:
             return image.size
 
