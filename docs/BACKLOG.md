@@ -17,7 +17,7 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 
 - [x] Titre de l'app « All Night Long » partout. Aujourd'hui : `AllNightLong` dans `tauri.conf.json` (titre de fenêtre), `AwakeTonight` dans `TitleBar.svelte` et l'écran de chargement `+layout.svelte`. Trancher nom affiché (« All Night Long ») vs nom technique (`AllNightLong` : exe, installeur, `.db`) ; le `productName` reste `allnightlong` : le changer déplacerait le dossier d'installation et casserait la mise à jour des installations existantes.
 - [x] Réglage de la taille des polices dans les paramètres : 90 %, 100 %, 115 %, 130 %, appliqué comme un zoom de toute la fenêtre (texte, boutons, images) et mémorisé dans la base.
-- [ ] Sauvegarde automatique de la base vers un dossier choisi (OneDrive ou autre), en plus de l'export manuel. Activable / désactivable et configurable dans les paramètres.
+- [x] Sauvegarde automatique de la base vers un dossier choisi (OneDrive ou autre), en plus de l'export manuel. Activable / désactivable et configurable dans les paramètres.
 
 ## Ciel et astrométrie
 

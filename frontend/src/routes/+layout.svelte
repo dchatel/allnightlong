@@ -40,6 +40,7 @@
 
 	onMount(() => {
 		let unlisten: () => void;
+		let unlistenClose: () => void;
 		let pythonChild: any;
 
 		async function initializeApp() {
@@ -68,6 +69,16 @@
 			// Sans await : une mise à jour doit rester possible même si le backend ne démarre pas
 			appState.waitForBackend();
 
+			// Alt+F4 ou fermeture depuis la barre des tâches : même chemin que le bouton ✕ (sauvegarde, arrêt du backend)
+			try {
+				unlistenClose = await appWindow.onCloseRequested((event) => {
+					event.preventDefault();
+					appState.closeApp();
+				});
+			} catch (error) {
+				console.error("Erreur lors de l'écoute de la fermeture:", error);
+			}
+
 			// Gérer le resize de la fenêtre
 			try {
 				isMaximized = await appWindow.isMaximized();
@@ -90,6 +101,7 @@
 
 		return () => {
 			if (unlisten) unlisten();
+			if (unlistenClose) unlistenClose();
 			if (pythonChild) {
 				pythonChild.kill();
 			}
