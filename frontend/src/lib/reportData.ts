@@ -36,13 +36,13 @@ function duration(minutes: number) {
 }
 
 // Écart angulaire (degrés) entre deux points du ciel, AD en heures
-function separation(a: { ra: number; dec: number }, b: { ra: number; dec: number }) {
+export function separation(a: { ra: number; dec: number }, b: { ra: number; dec: number }) {
 	const r = Math.PI / 180;
 	const cos = Math.sin(a.dec * r) * Math.sin(b.dec * r) + Math.cos(a.dec * r) * Math.cos(b.dec * r) * Math.cos((a.ra - b.ra) * 15 * r);
 	return Math.acos(Math.min(1, Math.max(-1, cos))) / r;
 }
 
-function moonCoords(date: Date, observer: Observer) {
+export function moonCoords(date: Date, observer: Observer) {
 	const eq = Equator(Body.Moon, date, observer, false, true);
 	return { ra: eq.ra, dec: eq.dec };
 }

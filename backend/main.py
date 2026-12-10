@@ -1,4 +1,5 @@
 import hmac
+import csv
 import os
 import signal
 import socket
@@ -16,7 +17,7 @@ import urllib.request
 import ssl
 import truststore
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import List, Optional, Union
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -1775,6 +1776,47 @@ def report_pdf(kind: str, request: ReportRequest):
     except OSError as err:
         raise HTTPException(status_code=422, detail=f"Enregistrement impossible : {err}")
     return {"path": request.path, "bytes": len(pdf)}
+
+
+# ================= TABLEAU CSV =================
+class CsvRequest(BaseModel):
+    path: str
+    columns: list[str]
+    rows: list[list[Union[str, int, float, None]]]
+    # « semicolon » : « ; » et virgule décimale (Excel en français) ; « comma » : « , » et point décimal
+    separator: str = "semicolon"
+
+
+def csv_cell(value, decimal_comma: bool) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        text = str(int(value)) if value.is_integer() else repr(value)
+        return text.replace(".", ",") if decimal_comma else text
+    return str(value)
+
+
+@app.post("/api/export/csv")
+def export_csv(request: CsvRequest):
+    if not os.path.isabs(request.path):
+        raise HTTPException(status_code=422, detail="Chemin du fichier invalide")
+    french = request.separator != "comma"
+    temp = f"{request.path}.tmp"
+    try:
+        # UTF-8 avec BOM : sans lui, Excel lit les accents de travers
+        with open(temp, "w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.writer(f, delimiter=";" if french else ",", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
+            writer.writerow(request.columns)
+            for row in request.rows:
+                writer.writerow([csv_cell(value, french) for value in row])
+        os.replace(temp, request.path)
+    except OSError as err:
+        raise HTTPException(status_code=422, detail=f"Enregistrement impossible : {err}")
+    return {"path": request.path, "rows": len(request.rows)}
 
 
 # ================= DONNÉES À VÉRIFIER =================

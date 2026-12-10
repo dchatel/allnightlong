@@ -450,6 +450,8 @@ class AppState {
 	reportRequest = $state<
 		{ kind: 'observation'; obs: any } | { kind: 'target'; target: any } | { kind: 'period'; from: string; to: string } | null
 	>(null);
+	// Tableau CSV en préparation : période (dates « AAAA-MM-JJ », vides : sans limite)
+	csvRequest = $state<{ from: string; to: string } | null>(null);
 	showSettings = $state(false);
 	showChecks = $state(false);
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
@@ -607,8 +609,9 @@ class AppState {
 		this.reportRequest = { kind: 'target', target };
 	}
 
-	// Carnet : le mois affiché dans l'onglet Observations, sinon l'année de la dernière observation
-	openPeriodReport() {
+	// Période proposée pour un export : le mois affiché dans l'onglet Observations, sinon l'année
+	// de la dernière observation
+	defaultPeriod() {
 		let from = '', to = '';
 		if (this.observationMonth) {
 			const [y, m] = this.observationMonth.split('-').map(Number);
@@ -618,7 +621,27 @@ class AppState {
 			const year = String(this.observationsByDate[0]?.start ?? '').slice(0, 4);
 			if (year) [from, to] = [`${year}-01-01`, `${year}-12-31`];
 		}
-		this.reportRequest = { kind: 'period', from, to };
+		return { from, to };
+	}
+
+	openPeriodReport() {
+		this.reportRequest = { kind: 'period', ...this.defaultPeriod() };
+	}
+
+	openCsvExport() {
+		this.csvRequest = this.defaultPeriod();
+	}
+
+	closeCsvExport() {
+		this.csvRequest = null;
+	}
+
+	async saveCsv(table: { path: string; columns: string[]; rows: unknown[][]; separator: string }) {
+		await apiFetch('/export/csv', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(table)
+		});
 	}
 
 	closeReport() {

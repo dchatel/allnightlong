@@ -13,6 +13,7 @@
 			<span class="text-surface-400 font-normal normal-case tracking-normal ml-2">{list.length} observation{list.length > 1 ? 's' : ''}</span>
 		</h2>
 		<div class="flex gap-2">
+			<button onclick={() => appState.openCsvExport()} class="btn-secondary text-xs" title="Tableau CSV pour un tableur : une ligne par observation et par cible">Tableau CSV…</button>
 			<button onclick={() => appState.openPeriodReport()} class="btn-secondary text-xs" title="Carnet PDF : résumé, sommaire et fiche de chaque observation d'une période">Carnet PDF…</button>
 			<button onclick={() => appState.createNewObservation(null)} class="btn-primary text-xs">+ Nouveau rapport</button>
 		</div>
