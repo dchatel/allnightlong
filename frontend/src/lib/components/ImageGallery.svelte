@@ -1,6 +1,6 @@
 <script lang="ts">
 	import {
-		appState, IMAGE_KINDS, imageTitle, imageSrc, favoriteImage, pickFitsFile, formatWcsSummary,
+		appState, IMAGE_KINDS, imageTitle, imageSrc, favoriteImage, pickFitsFile, formatWcsSummary, formatDate,
 		type ObservationImage, type ObservationTarget
 	} from '$lib/state.svelte';
 	import { open } from '@tauri-apps/plugin-dialog';
@@ -8,6 +8,7 @@
 	import ImageFrame from '$lib/components/ImageFrame.svelte';
 	import ImagePicker from '$lib/components/ImagePicker.svelte';
 	import ImageCompare from '$lib/components/ImageCompare.svelte';
+	import { canOverlay } from '$lib/aladinOverlay';
 
 	// Images d'une observation, dans la colonne de droite du rapport.
 	// filterTargetId : cible choisie (bouton ou ligne du tableau des cibles), null = toutes.
@@ -52,6 +53,11 @@
 		const shown = shownTargets(image);
 		if (!shown.length) return [{ name: 'Champ entier', favorite: image.isFavorite }];
 		return shown.map(id => ({ name: appState.targetName(id), favorite: (image.favoriteTargetIds ?? []).includes(id) }));
+	}
+
+	function showOnMap(image: ObservationImage) {
+		const date = formatDate(appState.activeObservation?.start);
+		appState.showImageOnMap(image, [subtitle(image), date].filter(Boolean).join(' · '));
 	}
 
 	function subtitle(image: ObservationImage) {
@@ -355,6 +361,7 @@
 
 		<div class="flex flex-col gap-4 overflow-y-auto pr-1 max-h-[calc(85vh-9rem)]">
 			{#each visible as image, i (image.id ?? i)}
+				<div class="flex flex-col gap-1">
 				<ImageFrame
 					title={imageTitle(image)}
 					path={image.path}
@@ -371,6 +378,14 @@
 						</span>
 					{/snippet}
 				</ImageFrame>
+				{#if image.wcs && !image.missing}
+					{#if canOverlay(image.path)}
+						<button type="button" onclick={() => showOnMap(image)} class="btn-secondary text-xs self-start">🌌 Voir sur la carte du ciel</button>
+					{:else}
+						<span class="text-[10px] text-surface-500">Calée, mais la carte du ciel n'affiche pas ce format : exportez-la en JPEG ou PNG.</span>
+					{/if}
+				{/if}
+				</div>
 			{/each}
 		</div>
 	</div>
