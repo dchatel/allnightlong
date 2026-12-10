@@ -547,7 +547,7 @@ class AppState {
 		const path = await save({
 			title: 'Exporter la base de données',
 			defaultPath: `allnightlong-${new Date().toISOString().split('T')[0]}.db`,
-			filters: [{ name: 'Base AllNightLong', extensions: ['db'] }]
+			filters: [{ name: 'Base All Night Long', extensions: ['db'] }]
 		});
 		if (!path) return;
 

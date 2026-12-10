@@ -123,7 +123,7 @@
 				<!-- ÉCRAN DE CHARGEMENT PENDANT L'EXTRACTION PYTHON -->
 				<div class="absolute inset-0 flex flex-col items-center justify-center bg-[#121214] z-50">
 					<span class="text-6xl mb-6 animate-bounce">🔭</span>
-					<h2 class="text-xl font-bold text-white tracking-[0.2em] font-['Orbitron'] mb-2 uppercase">AwakeTonight</h2>
+					<h2 class="text-xl font-bold text-white tracking-[0.2em] font-['Orbitron'] mb-2 uppercase">All Night Long</h2>
 					<div class="flex items-center space-x-2 text-surface-400 text-xs tracking-widest uppercase font-bold animate-pulse">
 						<span class="w-2 h-2 rounded-full bg-indigo-500"></span>
 						<span>Allumage des instruments...</span>
