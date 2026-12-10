@@ -144,11 +144,13 @@
   // Grande photo pleine largeur, titre posé dessus dans un cartouche sombre
   block(width: 100%, below: 0.8em, {
     photo(main-file, height: if full { if a5 { 9cm } else { 13cm } } else { if a5 { 7.5cm } else { 11cm } }, fit: "cover")
-    place(bottom + left, dx: 0.8em, dy: -0.8em, block(fill: ink.transparentize(15%), inset: (x: 0.9em, y: 0.7em), radius: 2pt, {
+    // La marge intérieure garde le cartouche dans la photo, même quand le titre passe à la ligne
+    place(bottom + left, pad(x: 0.8em, bottom: 0.8em, block(fill: ink.transparentize(15%), inset: (x: 0.9em, y: 0.7em), radius: 2pt, {
       set text(fill: white)
-      text(size: 2em, weight: "bold", obs.title)
+      // Titre long (beaucoup de cibles) : plus petit
+      text(size: if obs.title.len() > 40 { 1.5em } else { 2em }, weight: "bold", obs.title)
       if filled(obs.subtitle) { linebreak(); text(size: 1.05em, obs.subtitle) }
-    }))
+    })))
   })
   grid(columns: (1fr, auto), photo-caption, text(fill: muted, (obs.date, loc("label")).filter(filled).join("  ·  ")))
   v(0.4em)
