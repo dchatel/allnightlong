@@ -306,7 +306,7 @@
 								onclick={() => calibrate(selected)}
 								disabled={calibrating || selected.missing}
 								class="btn-secondary text-[11px] disabled:opacity-40"
-							>{calibrating ? 'Lecture…' : selected.wcs ? 'Recaler…' : 'Caler depuis un FITS…'}</button>
+							>{calibrating ? 'Alignement…' : selected.wcs ? 'Recaler…' : 'Caler depuis un FITS…'}</button>
 						</div>
 					</div>
 					{#if selected.wcsSummary}
@@ -320,8 +320,8 @@
 						</dl>
 					{:else}
 						<p class="text-[10px] text-surface-500 leading-relaxed">
-							Pour une image du même cadrage que le FITS (l'aperçu du Seestar, ou une image seulement
-							redimensionnée). Une image recadrée ou tournée sera calée par l'alignement sur les étoiles, plus tard.
+							Choisissez le FITS empilé dont l'image est tirée : ses étoiles sont retrouvées dans l'image,
+							même recadrée, tournée, redimensionnée ou en miroir. Une image sans étoiles ne peut pas être calée.
 						</p>
 					{/if}
 				</div>

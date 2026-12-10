@@ -69,7 +69,7 @@ def main():
     cases = []
 
     def write(name: str, img: np.ndarray, matrix: np.ndarray, same_geometry: bool, note: str):
-        cv2.imwrite(str(out_dir / name), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
+        cv2.imwrite(str(out_dir / name), img, [cv2.IMWRITE_JPEG_QUALITY, 92] if name.endswith(".jpg") else [])
         cases.append({
             "file": name,
             "width": img.shape[1],
@@ -121,6 +121,14 @@ def main():
     combined = cv2.resize(rotated[cy0:cy1, cx0:cx1], (final_w, final_h), interpolation=cv2.INTER_AREA)
     matrix = affine(affine(rot, crop), scaled(final_w / cw, final_h / ch))
     write("08_rotation_recadrage_reduction.jpg", combined, matrix, False, "Tourné de 17°, recadré, réduit à 60 %")
+
+    # La même, « traitée » : étirement fort, fond relevé, lissage, saturation, JPEG très compressé
+    look = np.clip((combined.astype(np.float32) / 255) ** 0.45 * 1.4 - 0.15, 0, 1)
+    look = cv2.GaussianBlur(look, (0, 0), 1.6)
+    hsv = cv2.cvtColor((look * 255).astype(np.uint8), cv2.COLOR_BGR2HSV)
+    hsv[..., 1] = np.clip(hsv[..., 1].astype(np.float32) * 1.8, 0, 255).astype(np.uint8)
+    cv2.imwrite(str(out_dir / "09_traitee.jpg"), cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), [cv2.IMWRITE_JPEG_QUALITY, 55])
+    cases.append({**cases[-1], "file": "09_traitee.jpg", "note": "Comme 08, avec un traitement marqué (étirement, lissage, saturation)"})
 
     (out_dir / "expected.json").write_text(json.dumps({
         "fits": str(fits_path),
