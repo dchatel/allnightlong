@@ -2,8 +2,9 @@
 import { dev } from '$app/environment';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { message, open, save } from '@tauri-apps/plugin-dialog';
+import { message, open } from '@tauri-apps/plugin-dialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
 import { runChecks } from '$lib/checks';
 import { slide, fade } from 'svelte/transition';
 
@@ -195,6 +196,44 @@ export interface FieldContents {
 	objects: CatalogObject[];
 	targets: { id: number; x: number; y: number }[];
 	credit: string;
+}
+
+// Archive complète : ce qu'elle contiendrait, ce qu'elle contient, et l'opération en cours
+export interface ArchivePlan {
+	images: number;
+	imagesBytes: number;
+	databaseBytes: number;
+	missing: string[];
+}
+
+export interface ArchiveInfo {
+	createdAt: string;
+	appVersion: string;
+	counts: { observations?: number; targets?: number; locations?: number };
+	images: number;
+	imagesBytes: number;
+	missing: number;
+}
+
+export interface ArchiveJob {
+	kind: 'export' | 'restore' | null;
+	status: 'idle' | 'running' | 'done' | 'error';
+	done?: number;
+	total?: number;
+	step?: string;
+	error?: string;
+	result?: Record<string, any>;
+}
+
+// 1 234 567 890 → « 1,2 Go »
+export function formatBytes(bytes: number) {
+	const units = ['octets', 'ko', 'Mo', 'Go'];
+	let value = bytes, unit = 0;
+	while (value >= 1000 && unit < units.length - 1) {
+		value /= 1000;
+		unit++;
+	}
+	return `${unit === 0 ? value : value.toFixed(value < 10 ? 1 : 0).replace('.', ',')} ${units[unit]}`;
 }
 
 export interface ObservationImage {
@@ -787,28 +826,76 @@ Vous pouvez changer le dossier dans les réglages.`,
 		}
 	}
 
-	async exportDatabase() {
-		const path = await save({
-			title: 'Exporter la base de données',
-			defaultPath: `allnightlong-${new Date().toISOString().split('T')[0]}.db`,
-			filters: [{ name: 'Base All Night Long', extensions: ['db'] }]
-		});
-		if (!path) return;
+	// --- ARCHIVE COMPLÈTE (base + images) ---
+	// Créée ou restaurée en arrière-plan par le backend ; archiveJob suit l'avancement
+	archiveJob = $state<ArchiveJob | null>(null);
 
+	async archivePlan(): Promise<ArchivePlan | null> {
 		try {
-			await apiFetch('/export', {
+			return await (await apiFetch('/archive/plan')).json();
+		} catch (err) {
+			await showApiError('Archive impossible', err);
+			return null;
+		}
+	}
+
+	async inspectArchive(path: string): Promise<ArchiveInfo | null> {
+		try {
+			const res = await apiFetch('/archive/inspect', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ path })
 			});
-
-			await message(
-				"Vos cibles et observations sont sauvegardées.\n\nLes images ne sont pas incluses : la base ne contient que leur emplacement sur le disque.",
-				{ title: 'Export terminé', kind: 'info' }
-			);
+			return await res.json();
 		} catch (err) {
-			await showApiError('Export impossible', err);
+			await showApiError('Archive illisible', err);
+			return null;
 		}
+	}
+
+	// Lance l'opération puis attend sa fin ; null si elle n'a pas pu démarrer (erreur déjà signalée)
+	private async runArchiveJob(endpoint: string, body: object, errorTitle: string): Promise<ArchiveJob | null> {
+		try {
+			const res = await apiFetch(endpoint, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body)
+			});
+			this.archiveJob = await res.json();
+		} catch (err) {
+			await showApiError(errorTitle, err);
+			return null;
+		}
+		while (this.archiveJob?.status === 'running') {
+			await new Promise(resolve => setTimeout(resolve, 300));
+			try {
+				this.archiveJob = await (await apiFetch('/archive/job')).json();
+			} catch {
+				// Réponse manquée : on réessaie au tour suivant
+			}
+		}
+		return this.archiveJob;
+	}
+
+	async exportArchive(path: string) {
+		let appVersion = '';
+		try {
+			appVersion = await getVersion();
+		} catch {
+			// Hors de Tauri (développement dans un navigateur)
+		}
+		return this.runArchiveJob('/archive/export', { path, appVersion }, 'Archive impossible');
+	}
+
+	// La base est remplacée : tout est relu, réglages compris
+	async restoreArchive(path: string, imagesFolder: string) {
+		const job = await this.runArchiveJob('/archive/restore', { path, imagesFolder }, 'Restauration impossible');
+		if (job?.status === 'done') {
+			this.activeObservationId = null;
+			this.selectedTargetId = null;
+			await Promise.all([this.loadTargets(), this.loadLocations(), this.loadObservations(), this.loadSettings(), this.loadChecksData()]);
+		}
+		return job;
 	}
 
 	async loadTargets() {

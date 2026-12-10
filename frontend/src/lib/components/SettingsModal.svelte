@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { appState, applyFontScale, type AutoBackupFrequency } from '$lib/state.svelte';
+	import { appState, applyFontScale, formatBytes, type ArchiveInfo, type AutoBackupFrequency } from '$lib/state.svelte';
 	import { fade } from 'svelte/transition';
 	import { untrack } from 'svelte';
-	import { open } from '@tauri-apps/plugin-dialog';
+	import { ask, open, save as saveDialog } from '@tauri-apps/plugin-dialog';
 
 	let imagesFolder = $state('');
 	let weatherMarginHours = $state(1);
@@ -36,23 +36,110 @@
 		{ value: 130, label: 'Très grand' }
 	];
 
-	// Copie de travail à chaque ouverture (et seulement là : relire les réglages après
+	// Copie de travail des réglages enregistrés
+	function copySettings() {
+		const settings = appState.settings;
+		imagesFolder = settings.imagesFolder;
+		weatherMarginHours = settings.weatherMarginHours;
+		fontScale = settings.fontScale;
+		autoBackupEnabled = settings.autoBackupEnabled;
+		autoBackupFolder = settings.autoBackupFolder;
+		autoBackupFrequency = settings.autoBackupFrequency;
+		autoBackupKeep = settings.autoBackupKeep;
+	}
+
+	// À chaque ouverture (et seulement là : relire les réglages après
 	// « Sauvegarder maintenant » ne doit pas effacer ce qui est en cours de saisie)
 	$effect(() => {
 		if (appState.showSettings) {
 			untrack(() => {
-				const settings = appState.settings;
-				imagesFolder = settings.imagesFolder;
-				weatherMarginHours = settings.weatherMarginHours;
-				fontScale = settings.fontScale;
-				autoBackupEnabled = settings.autoBackupEnabled;
-				autoBackupFolder = settings.autoBackupFolder;
-				autoBackupFrequency = settings.autoBackupFrequency;
-				autoBackupKeep = settings.autoBackupKeep;
+				copySettings();
 				backupNowMessage = '';
+				archiveMessage = '';
+				restoreCandidate = null;
+				// L'échec d'une archive précédente ne reste pas affiché ; une archive en cours, si
+				if (appState.archiveJob?.status !== 'running') appState.archiveJob = null;
 			});
 		}
 	});
+
+	// --- Archive complète (base + images) ---
+	let archiveMessage = $state('');
+	let restoreCandidate = $state<{ path: string; info: ArchiveInfo } | null>(null);
+	let restoreFolder = $state('');
+	let job = $derived(appState.archiveJob);
+	let archiveRunning = $derived(job?.status === 'running');
+	let percent = $derived(job?.total ? Math.floor(((job.done ?? 0) / job.total) * 100) : 0);
+
+	// "2026-12-10 17:57:39" → "10/12/2026 à 17:57"
+	function formatArchiveDate(value: string) {
+		return value ? formatBackupDate(value).replace(/^le /, '') : '';
+	}
+
+	async function exportArchive() {
+		archiveMessage = '';
+		const plan = await appState.archivePlan();
+		if (!plan) return;
+		const missing = plan.missing.length
+			? `\n\n${plan.missing.length} image${plan.missing.length > 1 ? 's' : ''} introuvable${plan.missing.length > 1 ? 's' : ''} sur le disque ne ${plan.missing.length > 1 ? 'seront' : 'sera'} pas dans l'archive :\n${plan.missing.slice(0, 5).join('\n')}${plan.missing.length > 5 ? '\n…' : ''}`
+			: '';
+		const confirmed = await ask(
+			`L'archive contiendra la base et ${plan.images} image${plan.images > 1 ? 's' : ''}, soit environ ${formatBytes(plan.imagesBytes + plan.databaseBytes)}.${missing}`,
+			{ title: 'Exporter une archive complète', kind: 'info', okLabel: 'Choisir où enregistrer…', cancelLabel: 'Annuler' }
+		);
+		if (!confirmed) return;
+		const path = await saveDialog({
+			title: "Enregistrer l'archive complète",
+			defaultPath: `allnightlong-archive-${new Date().toISOString().split('T')[0]}.zip`,
+			filters: [{ name: 'Archive All Night Long', extensions: ['zip'] }]
+		});
+		if (!path) return;
+		const result = await appState.exportArchive(path);
+		if (result?.status === 'done') {
+			const r = result.result ?? {};
+			archiveMessage = `✓ Archive créée (${formatBytes(r.bytes ?? 0)}, ${r.images ?? 0} images) : ${r.path}`;
+		}
+	}
+
+	async function chooseArchiveToRestore() {
+		archiveMessage = '';
+		const path = await open({
+			multiple: false,
+			title: 'Choisir une archive complète à restaurer',
+			filters: [{ name: 'Archive All Night Long', extensions: ['zip'] }]
+		});
+		if (typeof path !== 'string') return;
+		const info = await appState.inspectArchive(path);
+		if (!info) return;
+		restoreCandidate = { path, info };
+		restoreFolder = appState.settings.imagesFolder;
+	}
+
+	async function browseRestoreFolder() {
+		const folder = await open({
+			directory: true,
+			multiple: false,
+			title: 'Dossier où placer les images restaurées',
+			defaultPath: restoreFolder || undefined
+		});
+		if (typeof folder === 'string') restoreFolder = folder;
+	}
+
+	async function restore() {
+		if (!restoreCandidate || !restoreFolder.trim()) return;
+		const result = await appState.restoreArchive(restoreCandidate.path, restoreFolder.trim());
+		if (result?.status !== 'done') return;
+		const r = result.result ?? {};
+		restoreCandidate = null;
+		// La base restaurée apporte ses propres réglages : le formulaire les reprend
+		copySettings();
+		applyFontScale(appState.settings.fontScale);
+		archiveMessage =
+			`✓ Archive restaurée : ${r.observations ?? 0} observations, ${r.targets ?? 0} cibles, ` +
+			`${(r.restored ?? 0) + (r.skipped ?? 0)} images` +
+			(r.renamed ? ` (${r.renamed} renommée${r.renamed > 1 ? 's' : ''} : un autre fichier portait déjà ce nom)` : '') +
+			`. Ancienne base gardée dans ${r.safetyCopy}`;
+	}
 
 	async function browseBackupFolder() {
 		const folder = await open({
@@ -189,7 +276,8 @@
 				</section>
 
 				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
-					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Sauvegarde automatique</span>
+					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Sauvegarde</span>
+					<span class="block text-xs text-white font-bold">Sauvegarde automatique <span class="font-normal text-surface-400">(base seule)</span></span>
 					<label class="flex items-center gap-2 text-xs text-white font-bold cursor-pointer select-none">
 						<input type="checkbox" class="w-4 h-4" bind:checked={autoBackupEnabled} />
 						Sauvegarder la base automatiquement
@@ -253,8 +341,64 @@
 					<p class="text-[11px] text-surface-400 leading-relaxed">
 						Une copie de la base est rangée dans ce dossier. « Une fois par jour » : à la première ouverture de la
 						journée, ou à la fermeture. Au-delà du nombre de copies choisi, les plus anciennes sont supprimées. Les
-						images ne sont pas incluses : la base ne contient que leur emplacement.
+						images ne sont pas incluses : la base ne contient que leur emplacement (l’archive complète, ci-dessous, les contient).
 					</p>
+
+					<div class="border-t border-[#333] pt-3 space-y-3">
+						<span class="block text-xs text-white font-bold">Archive complète <span class="font-normal text-surface-400">(base et images)</span></span>
+						<div class="flex flex-wrap gap-2">
+							<button onclick={exportArchive} disabled={archiveRunning} class="btn-secondary text-xs disabled:opacity-40">Exporter une archive complète…</button>
+							<button onclick={chooseArchiveToRestore} disabled={archiveRunning} class="btn-secondary text-xs disabled:opacity-40">Restaurer une archive…</button>
+						</div>
+
+						{#if restoreCandidate}
+							{@const info = restoreCandidate.info}
+							<div class="border border-[#a16207] bg-[#3a2a12] rounded p-3 space-y-2 text-[11px] text-white leading-relaxed">
+								<p>
+									<strong>Archive du {formatArchiveDate(info.createdAt)}</strong>{#if info.appVersion} (version {info.appVersion}){/if} :
+									{info.counts.observations ?? 0} observations, {info.counts.targets ?? 0} cibles,
+									{info.images} images ({formatBytes(info.imagesBytes)}).
+								</p>
+								<p><strong>⚠ La base actuelle sera remplacée</strong> par celle de l'archive, réglages compris. Une copie de sécurité de la base actuelle est faite avant.</p>
+								<label for="settings-restore-folder" class="block font-bold">Placer les images dans</label>
+								<div class="flex gap-2">
+									<input id="settings-restore-folder" type="text" class="form-input flex-1" bind:value={restoreFolder} placeholder="Par exemple E:\Astro" />
+									<button onclick={browseRestoreFolder} class="btn-secondary text-xs whitespace-nowrap">Parcourir…</button>
+								</div>
+								<p class="text-surface-300">
+									Ce dossier devient le dossier des images. Un fichier identique déjà présent est gardé ; un fichier
+									différent du même nom n'est jamais écrasé (l'image restaurée prend un autre nom).
+								</p>
+								<div class="flex justify-end gap-2">
+									<button onclick={() => (restoreCandidate = null)} disabled={archiveRunning} class="btn-secondary text-xs">Annuler</button>
+									<button onclick={restore} disabled={archiveRunning || !restoreFolder.trim()} class="btn-primary text-xs disabled:opacity-40">Remplacer la base et restaurer</button>
+								</div>
+							</div>
+						{/if}
+
+						{#if archiveRunning && job}
+							<div class="space-y-1" role="status">
+								<div class="h-2 rounded bg-[#333] overflow-hidden">
+									<div class="h-full bg-indigo-400 transition-all" style="width: {percent}%"></div>
+								</div>
+								<span class="block text-[11px] text-surface-300">
+									{job.kind === 'export' ? 'Création de l’archive' : 'Restauration'} : {percent} % · {job.step}
+								</span>
+							</div>
+						{/if}
+						{#if job?.status === 'error'}
+							<p class="text-[11px] text-white bg-[#3a2a12] border border-[#a16207] rounded p-2 leading-relaxed"><strong>⚠ Échec :</strong> {job.error}</p>
+						{/if}
+						{#if archiveMessage}
+							<p class="text-[11px] text-white font-bold break-all">{archiveMessage}</p>
+						{/if}
+
+						<p class="text-[11px] text-surface-400 leading-relaxed">
+							Un seul fichier ZIP avec la base et toutes les images (rapports et images de référence des cibles), pour
+							changer d'ordinateur ou garder une copie de sécurité sur un autre disque. Les FITS n'y sont pas : le
+							calage des images est dans la base.
+						</p>
+					</div>
 				</section>
 			</div>
 

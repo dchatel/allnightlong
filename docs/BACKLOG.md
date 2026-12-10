@@ -55,7 +55,7 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 
 Extraire tout ou partie des observations, sous plusieurs formes. Un même choix de périmètre pour toutes : une observation, une cible, une période, un lieu, tout. Le partage sur le web n'est pas l'usage principal (l'utilisateur ne publie pas), mais reste intéressant pour l'app.
 
-- [ ] Archive ZIP complète : données en JSON + images. La sauvegarde actuelle n'a que les chemins des images : changer d'ordinateur ou perdre un disque perd les images. Le plus utile, à faire en premier.
+- [x] Archive ZIP complète (sauvegarde de sécurité manuelle, toujours complète) : `manifest.json` + copie de la base SQLite (plutôt qu'un JSON : restauration fidèle, migrations habituelles) + images des rapports et des fiches cibles (`images/` avec l'arborescence du dossier des images, `images/_externes/<lecteur>/…` pour les autres). JPEG / PNG stockés tels quels, base et TIFF compressés. FITS exclus (le calage est dans la base). Restauration : remplace la base (copie de sécurité avant, dans `backups/`), extrait les images dans le dossier choisi (qui devient le dossier des images), réécrit les chemins ; image identique déjà présente gardée, fichier différent jamais écrasé (« photo (2).jpg »), image d'un autre dossier toujours présente et identique gardée à sa place, sinon dans `Importées/`. Archive d'une version plus récente refusée. Export et restauration en arrière-plan avec progression (`archive.py`, `/api/archive/*`). Boutons dans la section « Sauvegarde » des paramètres ; l'export de la base seule (barre de titre) est retiré. Pas d'export partiel ni de sauvegarde automatique avec images (décidé).
 - [ ] PDF avec Typst, compilé par le backend (paquet Python `typst`, licence Apache 2.0), plutôt que l'impression de la webview : pagination, en-têtes, sommaire, observations non coupées. Trois gabarits : fiche d'une observation (petite photo, informations de capture, commentaires : la forme que les astronomes amateurs s'échangent), dossier d'une cible (toutes ses observations au fil du temps), carnet d'une période avec sommaire. À vérifier : poids ajouté à l'exécutable (estimé 15 à 25 Mo), échappement des textes saisis, police embarquée.
 - [ ] Tableau CSV : une ligne par observation et par cible (date, lieu, Bortle, poses, intégration, filtre…), pour un tableur.
 - [ ] Mini-site HTML hors ligne (`index.html` + une page par cible), lisible sans l'app. Moins utile si le PDF est bien fait.
@@ -87,6 +87,6 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Exports : archive ZIP avec images, puis PDF Typst, puis CSV, puis le petit lot « Partager ».
+3. Exports : ~~archive ZIP avec images~~ (fait), puis PDF Typst, puis CSV, puis le petit lot « Partager ».
 4. Créneau utile et temps cumulé par cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.
