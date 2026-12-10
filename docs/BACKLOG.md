@@ -59,7 +59,12 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 - [ ] PDF avec Typst, compilé par le backend (paquet Python `typst`, licence Apache 2.0), plutôt que l'impression de la webview : pagination, en-têtes, sommaire, observations non coupées. Trois gabarits : fiche d'une observation (petite photo, informations de capture, commentaires : la forme que les astronomes amateurs s'échangent), dossier d'une cible (toutes ses observations au fil du temps), carnet d'une période avec sommaire. À vérifier : poids ajouté à l'exécutable (estimé 15 à 25 Mo), échappement des textes saisis, police embarquée.
 - [ ] Tableau CSV : une ligne par observation et par cible (date, lieu, Bortle, poses, intégration, filtre…), pour un tableur.
 - [ ] Mini-site HTML hors ligne (`index.html` + une page par cible), lisible sans l'app. Moins utile si le PDF est bien fait.
-- [ ] Plus marginal : format OpenAstronomyLog (XML d'échange, surtout pensé pour l'observation visuelle) ; bloc « détails d'acquisition » à copier pour AstroBin ou un forum.
+- [ ] Partager (petit lot, après l'archive ZIP et le PDF : l'utilisateur ne publie pas) :
+  - Bloc « détails d'acquisition » à copier, au format attendu par les forums (Webastro, Astrosurf, Cloudy Nights), AstroBin et Reddit (r/astrophotography l'exige) : cibles, date, lieu facultatif, matériel, filtre, poses × durée, intégration, Bortle, Lune, logiciels de traitement.
+  - Image prête à poster : l'image choisie en 4:5 ou carré, avec une ligne discrète (cible, date, intégration). Sert pour Instagram, Facebook, un message.
+  - « Copier l'image » dans le presse-papiers.
+  - Pas de publication directe : API d'Instagram et de X fermées ou payantes, comptes développeur, changements fréquents.
+- [ ] Plus marginal : format OpenAstronomyLog (XML d'échange, surtout pensé pour l'observation visuelle).
 
 ## Planification
 
@@ -82,6 +87,6 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Exports : archive ZIP avec images, puis PDF Typst, puis CSV.
+3. Exports : archive ZIP avec images, puis PDF Typst, puis CSV, puis le petit lot « Partager ».
 4. Créneau utile et temps cumulé par cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.
