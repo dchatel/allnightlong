@@ -1499,18 +1499,45 @@ class CalibrateRequest(BaseModel):
     fitsPath: str
 
 def calibrate_from_fits(image_path: Path, fits_path: Path) -> dict:
-    """Calage d'une image tiré de son FITS d'origine, si elle a le même cadrage (simplement redimensionnée)."""
+    """Calage d'une image tiré de son FITS d'origine.
+
+    D'abord par alignement sur les étoiles (image recadrée, tournée, redimensionnée, en miroir). Si les
+    étoiles ne suffisent pas (image sans étoiles, très floue) et que l'image a les proportions du FITS,
+    on suppose qu'elle a seulement été redimensionnée, en le disant dans la méthode.
+    """
+    # Chargés ici : numpy et Pillow ne ralentissent pas le démarrage de l'app
+    import align
+
     calibration = wcs.wcs_from_header(fits.fits_header(fits_path))
     if calibration is None:
         raise ValueError("Ce FITS ne contient pas de calage : le Seestar ne l'a pas résolu, ou c'est une pose isolée.")
-    width, height = wcs.image_size(image_path)
+    try:
+        result = align.align(fits_path, image_path)
+        width, height = result["imageSize"]
+        return {
+            **align.aligned_wcs(calibration, result["matrix"], width, height),
+            "source": str(fits_path),
+            "method": f"aligné sur {result['stars']} étoiles",
+        }
+    except align.AlignmentError as err:
+        failure = str(err)
+    width, height = image_dimensions(image_path)
     if not wcs.same_framing(calibration, width, height):
-        raise ValueError(
-            f"L'image ({width} × {height}) n'a pas les proportions du FITS ({calibration['width']} × {calibration['height']}) : "
-            "elle a sans doute été recadrée ou tournée. Seule une image simplement redimensionnée peut être calée ainsi."
-        )
-    method = "même taille que le FITS" if (width, height) == (calibration["width"], calibration["height"]) else "FITS redimensionné"
-    return {**wcs.scaled_wcs(calibration, width, height), "source": str(fits_path), "method": method}
+        raise ValueError(failure)
+    return {
+        **wcs.scaled_wcs(calibration, width, height),
+        "source": str(fits_path),
+        "method": "proportions du FITS, étoiles non vérifiées",
+    }
+
+def image_dimensions(path: Path) -> tuple:
+    try:
+        return wcs.image_size(path)
+    except ValueError:
+        # TIFF, WebP… : Pillow lit la taille sans décoder l'image
+        from PIL import Image
+        with Image.open(path) as image:
+            return image.size
 
 @app.post("/api/images/calibrate")
 def calibrate_image(request: CalibrateRequest):
