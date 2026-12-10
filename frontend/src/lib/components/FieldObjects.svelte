@@ -84,7 +84,9 @@
 			{/if}
 
 			<div class="flex flex-col gap-1">
-				<span class="text-[10px] uppercase font-bold text-surface-500">Catalogue</span>
+				<span class="text-[10px] text-surface-500">
+					<span class="uppercase font-bold">Catalogue</span> : {field.credit}
+				</span>
 				{#if catalogObjects.length === 0}
 					<p class="text-[10px] text-surface-500">Aucun autre objet catalogué sur cette image.</p>
 				{/if}
@@ -108,7 +110,6 @@
 				{/if}
 			</div>
 
-			<span class="text-[9px] text-surface-500">Catalogue : {field.credit}</span>
 		{/if}
 	</div>
 {/if}
