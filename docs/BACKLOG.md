@@ -65,11 +65,9 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
   - [ ] Vider le cache des images réduites (`report-cache` à côté de la base) quand il grossit.
 - [x] Tableau CSV (bouton dans l'onglet Observations, même choix de période que le carnet, aperçu des premières lignes) : une ligne par observation et par cible, 46 colonnes au plus ; durées en minutes et mesures en nombres pour que le tableur calcule ; Excel en français (« ; », virgule décimale) ou international ; UTF-8 avec BOM ; coordonnées du lieu facultatives. Choix retenus d'une fois sur l'autre.
 - [ ] Mini-site HTML hors ligne (`index.html` + une page par cible), lisible sans l'app. Moins utile si le PDF est bien fait.
-- [ ] Partager (petit lot, après l'archive ZIP et le PDF : l'utilisateur ne publie pas) :
-  - Bloc « détails d'acquisition » à copier, au format attendu par les forums (Webastro, Astrosurf, Cloudy Nights), AstroBin et Reddit (r/astrophotography l'exige) : cibles, date, lieu facultatif, matériel, filtre, poses × durée, intégration, Bortle, Lune, logiciels de traitement.
-  - Image prête à poster : l'image choisie en 4:5 ou carré, avec une ligne discrète (cible, date, intégration). Sert pour Instagram, Facebook, un message.
-  - « Copier l'image » dans le presse-papiers.
-  - Pas de publication directe : API d'Instagram et de X fermées ou payantes, comptes développeur, changements fréquents.
+- [x] Partager (bouton dans l'en-tête du rapport et sous chaque image ; pas de publication directe : API d'Instagram et de X fermées ou payantes) :
+  - Détails d'acquisition à copier : texte simple (forums), Markdown (Reddit, Cloudy Nights) ou légende Instagram avec hashtags. Lieu masqué par défaut (le Bortle reste), notes en option.
+  - Image prête à poster, composée par le backend (Pillow, Segoe UI) : 4:5 (1080 × 1350), carré ou taille d'origine ; ajustée sur fond noir ou recadrée ; ligne discrète (cibles, date, intégration) et signature en option. « Copier l'image » (PNG) et « Enregistrer l'image… » (JPEG). Choix retenus d'une fois sur l'autre.
 - [ ] Plus marginal : format OpenAstronomyLog (XML d'échange, surtout pensé pour l'observation visuelle).
 
 ## Planification
@@ -93,6 +91,6 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fait), CSV (fait), puis le petit lot « Partager ».
+3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fait), CSV (fait), Partager (fait).
 4. Créneau utile et temps cumulé par cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.

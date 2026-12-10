@@ -380,12 +380,19 @@
 						</span>
 					{/snippet}
 				</ImageFrame>
-				{#if image.wcs && !image.missing}
-					{#if canOverlay(image.path)}
-						<button type="button" onclick={() => showOnMap(image)} class="btn-secondary text-xs self-start">🌌 Voir sur la carte du ciel</button>
-					{:else}
-						<span class="text-[10px] text-surface-500">Calée, mais la carte du ciel n'affiche pas ce format : exportez-la en JPEG ou PNG.</span>
-					{/if}
+				{#if !image.missing}
+					<div class="flex flex-wrap items-center gap-2">
+						{#if image.kind !== 'carte' && appState.activeObservation}
+							<button type="button" onclick={() => appState.openShare(appState.activeObservation, image.path)} class="btn-secondary text-xs">📤 Partager</button>
+						{/if}
+						{#if image.wcs}
+							{#if canOverlay(image.path)}
+								<button type="button" onclick={() => showOnMap(image)} class="btn-secondary text-xs">🌌 Voir sur la carte du ciel</button>
+							{:else}
+								<span class="text-[10px] text-surface-500">Calée, mais la carte du ciel n'affiche pas ce format : exportez-la en JPEG ou PNG.</span>
+							{/if}
+						{/if}
+					</div>
 				{/if}
 				</div>
 			{/each}

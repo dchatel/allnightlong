@@ -450,6 +450,8 @@ class AppState {
 	reportRequest = $state<
 		{ kind: 'observation'; obs: any } | { kind: 'target'; target: any } | { kind: 'period'; from: string; to: string } | null
 	>(null);
+	// Partage d'une observation (image demandée, sinon la favorite)
+	shareRequest = $state<{ obs: any; imagePath: string | null } | null>(null);
 	// Tableau CSV en préparation : période (dates « AAAA-MM-JJ », vides : sans limite)
 	csvRequest = $state<{ from: string; to: string } | null>(null);
 	showSettings = $state(false);
@@ -626,6 +628,24 @@ class AppState {
 
 	openPeriodReport() {
 		this.reportRequest = { kind: 'period', ...this.defaultPeriod() };
+	}
+
+	openShare(obs: any, imagePath: string | null = null) {
+		this.shareRequest = { obs, imagePath };
+	}
+
+	closeShare() {
+		this.shareRequest = null;
+	}
+
+	// Image prête à poster, composée par le backend : renvoyée, ou enregistrée si savePath est donné
+	async shareImage(body: Record<string, unknown>): Promise<Blob> {
+		const res = await apiFetch('/share/image', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body)
+		});
+		return res.blob();
 	}
 
 	openCsvExport() {
