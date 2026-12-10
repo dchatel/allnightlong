@@ -13,7 +13,7 @@
 
 <!-- L'attribut data-tauri-drag-region permet de déplacer la fenêtre en glissant cette div -->
 <div data-tauri-drag-region class="titlebar">
-  <div class="logo">🔭 AwakeTonight</div>
+  <div class="logo">🔭 All Night Long</div>
   
   <div class="window-controls">
     <button class="control-btn" onclick={() => (appState.showLocations = true)} title="Lieux d'observation">
