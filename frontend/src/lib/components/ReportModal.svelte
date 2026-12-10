@@ -1,8 +1,20 @@
 <script module lang="ts">
 	import type { ReportOptions } from '$lib/reportData';
 
-	// Les choix restent d'une fiche à l'autre pendant la session
-	let options = $state<ReportOptions>({ style: 'a', paper: 'a4', showLocation: true, allImages: true });
+	// Les choix sont retenus d'une fois sur l'autre, même après avoir fermé l'app
+	const OPTIONS_KEY = 'allnightlong.reportOptions';
+	const DEFAULTS: ReportOptions = { style: 'a', paper: 'a4', showLocation: true, allImages: true, detail: 'summary' };
+
+	function rememberedOptions(): ReportOptions {
+		try {
+			const saved = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? '{}');
+			return { ...DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) };
+		} catch {
+			return { ...DEFAULTS };
+		}
+	}
+
+	let options = $state<ReportOptions>(rememberedOptions());
 </script>
 
 <script lang="ts">
@@ -51,6 +63,16 @@
 		{ value: 'b', label: 'B · Fiche technique', hint: 'Bandeau, cases de chiffres et graphique de hauteur en première page.' },
 		{ value: 'c', label: 'C · Magazine', hint: 'Grande photo recadrée avec le titre, chiffres-clés.' }
 	];
+
+	const DETAILS: { value: ReportOptions['detail']; label: string; hint: string }[] = [
+		{ value: 'summary', label: 'Résumé', hint: 'Photo, capture, notes, cibles et vignettes : une page par observation.' },
+		{ value: 'full', label: 'Complet', hint: "Tout ce que sait l'app : hauteurs, nuit, météo heure par heure, calage des images." }
+	];
+
+	$effect(() => {
+		const current = JSON.stringify(options);
+		try { localStorage.setItem(OPTIONS_KEY, current); } catch { /* stockage indisponible */ }
+	});
 
 	const PAPERS: { value: ReportOptions['paper']; label: string }[] = [
 		{ value: 'a4', label: 'A4' },
@@ -175,6 +197,24 @@
 					</section>
 
 					<section>
+						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Contenu</h3>
+						<div class="flex flex-col gap-1.5">
+							{#each DETAILS as item (item.value)}
+								{@const selected = options.detail === item.value}
+								<button
+									type="button"
+									onclick={() => (options.detail = item.value)}
+									aria-pressed={selected}
+									class="text-left rounded-lg px-3 py-1.5 border-2 {selected ? 'border-indigo-400 bg-[#1e1e21] text-white' : 'border-[#333] text-surface-300 hover:border-surface-500'}"
+								>
+									<span class:font-bold={selected}>{selected ? '✓ ' : ''}{item.label}</span>
+									<span class="block text-[11px] text-surface-500">{item.hint}</span>
+								</button>
+							{/each}
+						</div>
+					</section>
+
+					<section>
 						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Format</h3>
 						<div class="flex flex-col gap-1.5">
 							{#each PAPERS as paper (paper.value)}
@@ -192,14 +232,14 @@
 					</section>
 
 					<section class="space-y-2">
-						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Contenu</h3>
+						<h3 class="text-[10px] uppercase font-bold text-surface-400 mb-2">Options</h3>
 						<label class="flex items-start gap-2 cursor-pointer">
 							<input type="checkbox" bind:checked={options.showLocation} class="mt-0.5" />
 							<span>Afficher le lieu<span class="block text-[11px] text-surface-500">Nom et coordonnées ; à décocher si le PDF doit circuler.</span></span>
 						</label>
 						<label class="flex items-start gap-2 cursor-pointer">
 							<input type="checkbox" bind:checked={options.allImages} class="mt-0.5" />
-							<span>Vignettes de toutes les images<span class="block text-[11px] text-surface-500">Sinon, la photo principale seule ; les autres restent décrites.</span></span>
+							<span>Vignettes de toutes les images<span class="block text-[11px] text-surface-500">Sinon, la photo principale seule.</span></span>
 						</label>
 					</section>
 				</aside>

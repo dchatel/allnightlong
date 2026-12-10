@@ -19,6 +19,8 @@ export interface ReportOptions {
 	showLocation: boolean;
 	// Vignettes de toutes les images (sinon : la photo principale seule, les autres décrites)
 	allImages: boolean;
+	// Résumé : l'essentiel, une page par observation ; complet : tout ce que l'app sait
+	detail: 'summary' | 'full';
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -145,6 +147,22 @@ export async function observationReport(obs: any, options: ReportOptions) {
 				return t >= t0! - margin && t <= t1! + margin;
 			})
 		: readings;
+	// Bilan d'une ligne : plage de chaque mesure sur le créneau
+	const range = (field: keyof WeatherReading, digits: number, unit: string) => {
+		const values = kept.map(r => r[field] as number | null).filter((v): v is number => v != null && !Number.isNaN(v));
+		if (!values.length) return '';
+		const lo = Math.min(...values), hi = Math.max(...values);
+		return lo === hi ? `${decimal(lo, digits)}${unit}` : `${decimal(lo, digits)}–${decimal(hi, digits)}${unit}`;
+	};
+	const weatherSummary = [
+		['nuages bas', range('cloudLow', 0, ' %')],
+		['moyens', range('cloudMid', 0, ' %')],
+		['hauts', range('cloudHigh', 0, ' %')],
+		['seeing', range('seeing', 1, '″')],
+		['', range('temp', 0, ' °C')],
+		['humidité', range('humidity', 0, ' %')]
+	].filter(([, value]) => value).map(([label, value]) => (label ? `${label} ${value}` : value)).join(', ');
+
 	const weather = kept.length
 		? {
 				columns: WEATHER_COLUMNS.filter(c => kept.some(r => r[c.field] != null)).map(c => ({ field: c.field, label: c.label })),
@@ -243,6 +261,7 @@ export async function observationReport(obs: any, options: ReportOptions) {
 				: null,
 			moon,
 			weather,
+			weatherSummary,
 			notes: obs.notes ?? '',
 			images: imageList
 		}
