@@ -32,6 +32,7 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 ## Planétarium
 
 - [ ] Planétarium centré sur un lieu : ciel local (zénith au centre) avec le profil d'horizon du lieu, curseur d'heure, trajectoires des cibles de la nuit, Lune, planètes, et pins sur les objets déjà photographiés depuis ce lieu. Pins distingués par forme ou remplissage, jamais par la seule couleur. Prévu de toute façon.
+- [ ] Carte de repérage par cible, juste après le planétarium (même moteur de dessin : étoiles, lignes des constellations, projection) : carte fixe en coordonnées célestes, constellation autour de l'objet, étoiles jusqu'à la magnitude 6 à 8, objet entouré, champ du Seestar dessiné. Demandée par l'utilisateur, qui se sert aujourd'hui d'images « Carte du ciel » importées (souvent des dessins de constellations) : elle pourrait les remplacer, générée à la demande. Aladin ne convient pas (dézoomé, mosaïque de photos sans constellations).
 
 ### Questions ouvertes (rien de décidé)
 
@@ -50,9 +51,15 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
   - Contre : peu utile pour un utilisateur qui n'a pas déjà Stellarium (installer, importer un paysage…) ; redondant en partie avec le planétarium prévu.
   - Si on le fait : un petit bouton « Exporter pour Stellarium » dans le lot planétarium ou dans l'éditeur d'horizon, plutôt qu'un lot à part.
 
-## Partage
+## Exports
 
-- [ ] Fiche d'observation partageable, en PNG (forums, réseaux) et en PDF (archive, impression via l'impression de la webview Tauri, sans bibliothèque). Un seul gabarit HTML : image favorite, cibles, poses bonnes / passables / mauvaises, météo, Bortle, Lune, matériel.
+Extraire tout ou partie des observations, sous plusieurs formes. Un même choix de périmètre pour toutes : une observation, une cible, une période, un lieu, tout. Le partage sur le web n'est pas l'usage principal (l'utilisateur ne publie pas), mais reste intéressant pour l'app.
+
+- [ ] Archive ZIP complète : données en JSON + images. La sauvegarde actuelle n'a que les chemins des images : changer d'ordinateur ou perdre un disque perd les images. Le plus utile, à faire en premier.
+- [ ] PDF avec Typst, compilé par le backend (paquet Python `typst`, licence Apache 2.0), plutôt que l'impression de la webview : pagination, en-têtes, sommaire, observations non coupées. Trois gabarits : fiche d'une observation (petite photo, informations de capture, commentaires : la forme que les astronomes amateurs s'échangent), dossier d'une cible (toutes ses observations au fil du temps), carnet d'une période avec sommaire. À vérifier : poids ajouté à l'exécutable (estimé 15 à 25 Mo), échappement des textes saisis, police embarquée.
+- [ ] Tableau CSV : une ligne par observation et par cible (date, lieu, Bortle, poses, intégration, filtre…), pour un tableur.
+- [ ] Mini-site HTML hors ligne (`index.html` + une page par cible), lisible sans l'app. Moins utile si le PDF est bien fait.
+- [ ] Plus marginal : format OpenAstronomyLog (XML d'échange, surtout pensé pour l'observation visuelle) ; bloc « détails d'acquisition » à copier pour AstroBin ou un forum.
 
 ## Planification
 
@@ -75,6 +82,6 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Fiche partageable PNG / PDF.
+3. Exports : archive ZIP avec images, puis PDF Typst, puis CSV.
 4. Créneau utile et temps cumulé par cible.
-5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus).
+5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.
