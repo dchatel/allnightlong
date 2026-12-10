@@ -29,8 +29,24 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 
 ## Planétarium
 
-- [ ] Exporter l'horizon d'un lieu au format « paysage » polygonal de Stellarium : le vrai horizon dans un planétarium complet, pour pas cher. À faire avant le planétarium maison.
-- [ ] Planétarium maison, centré sur un lieu : carte du ciel ronde (zénith au centre) avec le profil d'horizon du lieu, curseur d'heure, trajectoires des cibles de la nuit, Lune, et pins sur les objets déjà photographiés depuis ce lieu. Pins distingués par forme ou remplissage, jamais par la seule couleur. Seulement si l'export Stellarium ne suffit pas.
+- [ ] Planétarium centré sur un lieu : ciel local (zénith au centre) avec le profil d'horizon du lieu, curseur d'heure, trajectoires des cibles de la nuit, Lune, planètes, et pins sur les objets déjà photographiés depuis ce lieu. Pins distingués par forme ou remplissage, jamais par la seule couleur. Prévu de toute façon.
+
+### Questions ouvertes (rien de décidé)
+
+**Avec quoi dessiner le ciel local ?**
+
+- **Aladin Lite (déjà dans l'app)** : atlas d'images du ciel (DSS, PanSTARRS…), catalogues, superposition de photos. Ne connaît que les coordonnées célestes : pas d'horizon, pas de haut / bas, pas d'heure ni de lieu, pas de Soleil / Lune / planètes, pas de rendu du crépuscule. Contournements possibles : planètes et Lune calculées par astronomy-engine (`astro.ts`) et dessinées comme repères ; profil d'horizon converti en coordonnées célestes pour l'heure choisie et tracé ; vue centrée sur le zénith, projection grand angle et rotation pour simuler un dôme. Faisabilité du dôme à vérifier par un prototype : Aladin n'est pas fait pour le ciel entier.
+- **Stellarium Web Engine** (moteur de stellarium-web.org) : vrai Stellarium dans une page, horizon personnalisé. Mais licence AGPL, incompatible avec la licence Apache 2.0 de l'app sans la changer ; pas de paquet prêt à l'emploi, lourd à compiler. Déconseillé.
+- **d3-celestial** : carte du ciel légère, ciel local d'un lieu à une heure donnée, horizon, constellations, Voie lactée. Peu maintenu depuis quelques années.
+- **Carte maison** : catalogue d'étoiles brillantes + astronomy-engine + dessin sur canvas. Plus de travail, mais tout est maîtrisé (y compris le rendu adapté au daltonisme).
+- **Piste combinée** : une vue « dôme local » (d3-celestial ou maison) pour la vue d'ensemble, et un clic sur un objet ouvre Aladin pour le détail (images des relevés, puis ses propres photos superposées).
+
+**Export de l'horizon vers Stellarium ?**
+
+- [ ] Exporter l'horizon d'un lieu au format « paysage » polygonal de Stellarium (fichier texte azimut / hauteur + petit fichier de description, environ une heure de travail).
+  - Pour : Stellarium apporte ce que le planétarium maison n'aura pas (rendu réaliste, images du ciel profond, comètes, pollution lumineuse simulée) ; utile tout de suite, avant le gros lot planétarium.
+  - Contre : peu utile pour un utilisateur qui n'a pas déjà Stellarium (installer, importer un paysage…) ; redondant en partie avec le planétarium prévu.
+  - Si on le fait : un petit bouton « Exporter pour Stellarium » dans le lot planétarium ou dans l'éditeur d'horizon, plutôt qu'un lot à part.
 
 ## Partage
 
@@ -54,8 +70,8 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 
 ## Ordre conseillé
 
-1. Titre, taille des polices, export de l'horizon vers Stellarium.
+1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
 3. Fiche partageable PNG / PDF.
 4. Créneau utile et temps cumulé par cible.
-5. Planétarium maison, si l'export Stellarium ne suffit pas.
+5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus).
