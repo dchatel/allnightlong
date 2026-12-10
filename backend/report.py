@@ -79,7 +79,7 @@ def _prepare_images(observation: dict, all_images: bool, cache: Path):
 
 
 # Gabarit de chaque type de document
-KINDS = {"observation": "observation.typ", "target": "target.typ"}
+KINDS = {"observation": "observation.typ", "target": "target.typ", "period": "period.typ"}
 
 
 def compile_report(kind: str, data: dict, work: Path) -> bytes:

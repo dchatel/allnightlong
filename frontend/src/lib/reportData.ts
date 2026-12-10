@@ -1,6 +1,6 @@
 import { Body, Equator, type Observer } from 'astronomy-engine';
 import {
-	appState, favoriteImage, formatDate, formatWcsSummary, horizonAt, imageTitle, IMAGE_KINDS,
+	appState, favoriteImage, formatDate, formatWcsSummary, horizonAt, imageTitle, IMAGE_KINDS, monthLabel,
 	parseLegacyCoords, type ObservationImage, type WeatherReading
 } from '$lib/state.svelte';
 import {
@@ -313,6 +313,74 @@ export async function targetReport(target: any, options: ReportOptions) {
 			integration: o.acquisition.integration,
 			bortle: o.bortle
 		})),
+		observations
+	};
+}
+
+// Jour d'une observation (« AAAA-MM-JJ ») : celui de son début
+const dayOf = (obs: any) => String(obs.start ?? '').slice(0, 10);
+
+export function observationsInPeriod(from: string, to: string) {
+	return appState.observations
+		.filter(o => {
+			const day = dayOf(o);
+			return day && (!from || day >= from) && (!to || day <= to);
+		})
+		.sort((a, b) => String(a.start ?? '').localeCompare(String(b.start ?? '')));
+}
+
+// Titre d'une période : « Mars 2026 » pour un mois entier, « 2026 » pour une année entière
+export function periodTitle(from: string, to: string) {
+	if (from && to && from.slice(0, 7) === to.slice(0, 7) && from.endsWith('-01')) {
+		const last = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)), 0)).getUTCDate();
+		if (to.slice(8) === String(last)) return monthLabel(from.slice(0, 7));
+	}
+	if (from && to && from.slice(0, 4) === to.slice(0, 4) && from.endsWith('-01-01') && to.endsWith('-12-31')) return from.slice(0, 4);
+	if (!from && !to) return 'Toutes les observations';
+	return [from ? `du ${formatDate(from)}` : '', to ? `au ${formatDate(to)}` : ''].filter(Boolean).join(' ').replace(/^d/, 'D');
+}
+
+// Carnet d'une période : résumé, sommaire, puis la fiche de chaque observation
+export async function periodReport(from: string, to: string, options: ReportOptions) {
+	const list = observationsInPeriod(from, to);
+	const observations = [];
+	for (const obs of list) observations.push((await observationReport(obs, options)).observation);
+
+	const minutes = (obs: any, count: any) => ((Number(count) || 0) * (Number(obs.subExposure) || 0)) / 60;
+	const byTarget = new Map<number, { count: number; integration: number }>();
+	for (const obs of list) {
+		for (const row of obs.targets ?? []) {
+			const entry = byTarget.get(row.targetId) ?? { count: 0, integration: 0 };
+			entry.count += 1;
+			entry.integration += minutes(obs, obs.imgGood);
+			byTarget.set(row.targetId, entry);
+		}
+	}
+	const title = periodTitle(from, to);
+	const range = from && to ? `du ${formatDate(from)} au ${formatDate(to)}` : from ? `depuis le ${formatDate(from)}` : to ? `jusqu'au ${formatDate(to)}` : '';
+
+	return {
+		options,
+		footer: `All Night Long · carnet ${title.charAt(0).toLowerCase()}${title.slice(1)} · ${formatDate(new Date().toISOString())}`,
+		period: { title, range: title.toLowerCase() === range.toLowerCase() ? '' : range },
+		summary: {
+			nights: String(new Set(list.map(o => o.nightDate || dayOf(o))).size),
+			count: String(list.length),
+			targets: String(byTarget.size),
+			integration: duration(list.reduce((sum, obs) => sum + minutes(obs, obs.imgGood), 0)),
+			totalTime: duration(list.reduce((sum, obs) => sum + minutes(obs, obs.imgTotal), 0)),
+			locations: [...new Set(observations.map(o => o.location?.label).filter(Boolean))].join(', ')
+		},
+		targetTable: [...byTarget.entries()]
+			.map(([id, entry]) => ({ target: appState.targets.find(t => t.id === id), ...entry }))
+			.filter(row => row.target)
+			.sort((a, b) => b.integration - a.integration || a.target.name.localeCompare(b.target.name))
+			.map(row => ({
+				name: row.target.name,
+				usualName: row.target.usualName ?? '',
+				count: String(row.count),
+				integration: duration(row.integration)
+			})),
 		observations
 	};
 }

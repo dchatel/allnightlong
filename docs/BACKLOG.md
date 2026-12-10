@@ -60,7 +60,7 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
   - [x] Fiche d'une observation, style A « carnet classique », A4 et A5 : photo et chiffres, notes, cibles (hauteurs calculées, distance à la Lune), graphique de hauteur avec horizon du lieu, nuit, météo horaire, images avec calage et objets du champ.
   - [x] Styles B « fiche technique » (bandeau, cases de chiffres, graphique de hauteur en première page) et C « magazine » (grande photo recadrée, titre posé dessus), en Segoe UI du système (Arial en secours) : pas de police à embarquer.
   - [x] Dossier d'une cible : page de garde (caractéristiques, image de référence ou dernière favorite, notes), historique de ses observations et intégration cumulée, puis la fiche complète de chaque observation, dans le style choisi, chacune sur une nouvelle page. Signets PDF par observation.
-  - [ ] Carnet d'une période : page de garde, sommaire cliquable, résumé (nuits, cibles, intégration, lieux), puis une fiche par observation, chacune commençant sur une nouvelle page.
+  - [x] Carnet d'une période (bouton dans l'onglet Observations ; le mois affiché, sinon l'année de la dernière observation ; dates libres ou années d'un clic) : page de garde avec résumé (nuits, observations, cibles, intégration, lieux) et tableau par cible, sommaire cliquable avec numéros de page, puis la fiche de chaque observation, chacune sur une nouvelle page. Signets PDF.
   - [ ] Vider le cache des images réduites (`report-cache` à côté de la base) quand il grossit.
 - [ ] Tableau CSV : une ligne par observation et par cible (date, lieu, Bortle, poses, intégration, filtre…), pour un tableur.
 - [ ] Mini-site HTML hors ligne (`index.html` + une page par cible), lisible sans l'app. Moins utile si le PDF est bien fait.
@@ -92,6 +92,6 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. Calage FITS, puis superposition Aladin, puis objets dans le champ.
-3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fiche d'une observation et dossier d'une cible faits, styles A, B, C ; puis carnet), puis CSV, puis le petit lot « Partager ».
+3. Exports : ~~archive ZIP avec images~~ (fait), PDF Typst (fiche, dossier d'une cible et carnet d'une période faits, styles A, B, C), puis CSV, puis le petit lot « Partager ».
 4. Créneau utile et temps cumulé par cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.
