@@ -10,6 +10,8 @@
 #let sheet(obs, opts) = {
   let a5 = opts.paper == "a5"
   let style = opts.style
+  // Résumé : photo, capture, notes, cibles en bref et vignettes ; complet : tout (anciens PDF : complet)
+  let full = opts.at("detail", default: "full") == "full"
   set text(font: text-font(opts), size: text-size(opts))
   [
 
@@ -22,7 +24,7 @@
 #let poses = if filled(acq.total) { acq.total + (if filled(acq.subExposure) { " × " + acq.subExposure } else { "" }) } else { "" }
 
 // Toutes les données de capture : à côté de la photo (A) ou dans leur propre partie (B, C)
-#let capture = pairs((
+#let capture-items = (
   ("Date", obs.date),
   ("Début", obs.start),
   ("Fin", obs.end),
@@ -41,7 +43,14 @@
   ("Retenues", "bonnes " + acq.good + ", passables " + acq.pass + ", mauvaises " + acq.bad),
   ("Intégration", if filled(acq.integration) { acq.integration + " (poses bonnes)" } else { "" }),
   ("Temps total", acq.totalTime),
-))
+  ("Météo", obs.at("weatherSummary", default: "")),
+).filter(p => filled(p.at(1)))
+#let capture = pairs(capture-items)
+// B et C : sur deux colonnes, pour garder la fiche résumée sur une page
+#let capture-columns = {
+  let half = calc.ceil(capture-items.len() / 2)
+  grid(columns: (1fr, 1fr), column-gutter: 1.5em, pairs(capture-items.slice(0, half)), pairs(capture-items.slice(half)))
+}
 
 #let photo-caption = if main != none {
   set text(size: 0.78em, fill: muted)
@@ -107,7 +116,7 @@
     columns: if a5 { (52%, 1fr) } else { (50%, 1fr) },
     column-gutter: 1em,
     {
-      photo(main-file, height: if a5 { 6.6cm } else { 8.8cm })
+      photo(main-file, height: if full { if a5 { 6.6cm } else { 8.8cm } } else { if a5 { 5.8cm } else { 7.5cm } })
       v(-0.3em)
       photo-caption
     },
@@ -126,7 +135,7 @@
   )
   if obs.chart != none {
     section("Hauteur pendant la session (TU)")
-    altitude-chart(obs.chart, height: if a5 { 3cm } else { 4cm })
+    altitude-chart(obs.chart, height: if full { if a5 { 3cm } else { 4cm } } else { if a5 { 2.4cm } else { 3cm } })
   }
 }
 
@@ -134,12 +143,14 @@
 #if style == "c" {
   // Grande photo pleine largeur, titre posé dessus dans un cartouche sombre
   block(width: 100%, below: 0.8em, {
-    photo(main-file, height: if a5 { 9cm } else { 13cm }, fit: "cover")
-    place(bottom + left, dx: 0.8em, dy: -0.8em, block(fill: ink.transparentize(15%), inset: (x: 0.9em, y: 0.7em), radius: 2pt, {
+    photo(main-file, height: if full { if a5 { 9cm } else { 13cm } } else { if a5 { 7.5cm } else { 11cm } }, fit: "cover")
+    // La marge intérieure garde le cartouche dans la photo, même quand le titre passe à la ligne
+    place(bottom + left, pad(x: 0.8em, bottom: 0.8em, block(fill: ink.transparentize(15%), inset: (x: 0.9em, y: 0.7em), radius: 2pt, {
       set text(fill: white)
-      text(size: 2em, weight: "bold", obs.title)
+      // Titre long (beaucoup de cibles) : plus petit
+      text(size: if obs.title.len() > 40 { 1.5em } else { 2em }, weight: "bold", obs.title)
       if filled(obs.subtitle) { linebreak(); text(size: 1.05em, obs.subtitle) }
-    }))
+    })))
   })
   grid(columns: (1fr, auto), photo-caption, text(fill: muted, (obs.date, loc("label")).filter(filled).join("  ·  ")))
   v(0.4em)
@@ -162,13 +173,14 @@
 
 #if style != "a" {
   section("Capture")
-  capture
+  capture-columns
   pose-conflict
 }
 
 // --- Cibles ---
-#section(if obs.targets.len() > 1 { "Cibles" } else { "Cible" })
-#for t in obs.targets {
+#let targets-block = {
+section(if obs.targets.len() > 1 { "Cibles" } else { "Cible" })
+for t in obs.targets {
   block(breakable: false, below: 0.9em, {
     text(weight: "bold", t.name)
     if filled(t.usualName) { [ · #t.usualName] }
@@ -181,24 +193,52 @@
       if filled(t.altitudeEntered) { "notée " + t.altitudeEntered } else { "" },
       if filled(t.altitudeMiddle) { "calculée " + t.altitudeMiddle + " au milieu, " + t.altitudeMax + " au plus haut" } else { "" },
     ).filter(filled)
-    pairs((
+    if not full {
+      if filled(t.notes) { t.notes }
+    } else { pairs((
       ("Position", position),
       ("Désignations", t.designations),
       ("Hauteur", heights.join(" ; ")),
       ("Distance à la Lune", t.moonDistance),
       ("Notes", t.notes),
-    ))
+    )) }
   })
+}
+}
+
+// --- Cibles (et, en résumé, vignettes des autres images) ---
+// Résumé : les autres images en vignettes, avec leur titre, à côté des cibles
+#let others = obs.images.filter(i => not i.main and filled(i.file))
+#if not full and others.len() > 0 {
+  grid(
+    columns: (1.1fr, 1fr),
+    column-gutter: 1.5em,
+    targets-block,
+    {
+      section("Autres images")
+      grid(
+        columns: (1fr, 1fr),
+        gutter: 0.6em,
+        ..others.map(image => {
+          photo(image.file, height: if a5 { 2.4cm } else { 3.2cm })
+          v(-0.4em)
+          text(size: 0.75em, fill: muted, image.title + if filled(image.caption) { " · " + image.caption } else { "" })
+        }),
+      )
+    },
+  )
+} else {
+  targets-block
 }
 
 // --- Hauteur pendant la session ---
-#if obs.chart != none and style != "b" {
+#if full and obs.chart != none and style != "b" {
   section("Hauteur pendant la session (TU)")
   altitude-chart(obs.chart, height: if a5 { 3.4cm } else { 4.6cm })
 }
 
 // --- Nuit ---
-#if obs.twilight != none {
+#if full and obs.twilight != none {
   section("Nuit (TU)")
   let n = obs.twilight
   pairs((
@@ -209,7 +249,7 @@
 }
 
 // --- Météo ---
-#if obs.weather != none {
+#if full and obs.weather != none {
   section("Météo (TU)")
   let w = obs.weather
   data-table(
@@ -222,7 +262,7 @@
 }
 
 // --- Images ---
-#if obs.images.len() > 0 {
+#if full and obs.images.len() > 0 {
   section(if obs.images.len() > 1 { "Images" } else { "Image" })
   for image in obs.images {
     let details = pairs((
