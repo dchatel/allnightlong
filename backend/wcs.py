@@ -66,6 +66,23 @@ def pixel_to_sky(wcs: dict, x: float, y: float) -> tuple:
     return math.degrees(ra) % 360, math.degrees(dec)
 
 
+def sky_to_pixel(wcs: dict, ra: float, dec: float) -> Optional[tuple]:
+    """Pixel FITS (x, y) d'un point du ciel (degrés), ou None s'il est à plus de 90° du centre du calage."""
+    ra0, dec0 = math.radians(wcs["crval"][0]), math.radians(wcs["crval"][1])
+    ra, dec = math.radians(ra), math.radians(dec)
+    cos_c = math.sin(dec0) * math.sin(dec) + math.cos(dec0) * math.cos(dec) * math.cos(ra - ra0)
+    if cos_c <= 0:
+        return None
+    # Projection gnomonique
+    xi = math.degrees(math.cos(dec) * math.sin(ra - ra0) / cos_c)
+    eta = math.degrees((math.cos(dec0) * math.sin(dec) - math.sin(dec0) * math.cos(dec) * math.cos(ra - ra0)) / cos_c)
+    (a, b), (c, d) = wcs["cd"]
+    det = a * d - b * c
+    dx = (d * xi - b * eta) / det
+    dy = (-c * xi + a * eta) / det
+    return wcs["crpix"][0] + dx, wcs["crpix"][1] + dy
+
+
 def wcs_summary(wcs: dict) -> dict:
     """Ce que le calage dit de l'image, en clair : centre, échelle, champ, orientation."""
     (a, b), (c, d) = wcs["cd"]

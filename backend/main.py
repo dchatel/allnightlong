@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fits  # noqa: E402
 import wcs  # noqa: E402
+import catalog  # noqa: E402
 # numpy et Pillow, chargés au démarrage : chargés plus tard depuis un fil du serveur, l'exécutable
 # PyInstaller se bloque au premier calage (≈ 0,15 s de démarrage en plus)
 import align  # noqa: E402
@@ -1552,6 +1553,46 @@ def calibrate_image(request: CalibrateRequest):
     except (OSError, ValueError, struct.error) as err:
         raise HTTPException(status_code=422, detail=str(err))
     return {"wcs": calibration, "wcsSummary": wcs.wcs_summary(calibration)}
+
+class FieldRequest(BaseModel):
+    wcs: ImageWcsSchema
+
+# Une cible de l'utilisateur et un objet du catalogue à moins de cette distance sont le même objet
+SAME_OBJECT_ARCMIN = 1.0
+
+@app.post("/api/images/field")
+def objects_in_field(request: FieldRequest):
+    """Objets du catalogue OpenNGC et cibles de l'utilisateur présents sur une image calée."""
+    calibration = request.wcs.model_dump()
+    conn = connect()
+    targets = [
+        {"id": tid, "name": name, "otherDesignations": others or "", "ra": ra or "", "dec": dec or ""}
+        for tid, name, others, ra, dec in conn.execute("SELECT id, name, other_designations, ra, dec FROM targets")
+    ]
+    conn.close()
+    try:
+        found = catalog.objects_in_field(calibration)
+    except (OSError, ValueError, ZeroDivisionError) as err:
+        raise HTTPException(status_code=422, detail=f"Catalogue illisible : {err}")
+
+    # Un objet du catalogue déjà saisi comme cible : par une désignation commune, sinon par sa position
+    for target in targets:
+        keys = catalog.name_keys([target["name"], *re.split(r"[,;/]", target["otherDesignations"])])
+        ra = catalog.parse_coordinate(target["ra"], hours=True)
+        dec = catalog.parse_coordinate(target["dec"], hours=False)
+        for obj in found:
+            if obj.get("targetId"):
+                continue
+            same_name = keys & catalog.name_keys([obj["name"], *obj["designations"]])
+            same_place = ra is not None and dec is not None and \
+                catalog.angular_distance((ra, dec), (obj["ra"], obj["dec"])) * 60 <= SAME_OBJECT_ARCMIN
+            if same_name or same_place:
+                obj["targetId"] = target["id"]
+    return {
+        "objects": found,
+        "targets": catalog.targets_in_field(calibration, targets),
+        "credit": catalog.CATALOG_CREDIT,
+    }
 
 
 # ================= DONNÉES À VÉRIFIER =================

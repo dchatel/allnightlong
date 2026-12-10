@@ -165,6 +165,38 @@ export interface WcsSummary {
 	mirrored: boolean;
 }
 
+// Objet du catalogue OpenNGC présent sur une image calée (x, y : pixels, première ligne en haut)
+export interface CatalogObject {
+	id: string;
+	name: string;
+	designations: string[];
+	commonNames: string[];
+	type: string;
+	hubble: string;
+	constellation: string;
+	ra: number;
+	dec: number;
+	majAx: number | null;
+	minAx: number | null;
+	posAng: number | null;
+	magnitude: number | null;
+	magnitudeBand: string;
+	colorIndex: number | null;
+	surfBrightness: number | null;
+	x: number;
+	y: number;
+	centerInside: boolean;
+	faint: boolean;
+	// Déjà saisi comme cible
+	targetId?: number;
+}
+
+export interface FieldContents {
+	objects: CatalogObject[];
+	targets: { id: number; x: number; y: number }[];
+	credit: string;
+}
+
 export interface ObservationImage {
 	id?: number;
 	path: string;
@@ -600,6 +632,21 @@ Vous pouvez changer le dossier dans les réglages.`,
 		}
 	}
 
+	// Objets du catalogue et cibles présents sur une image calée (null : erreur déjà signalée)
+	async fieldObjects(wcs: ImageWcs): Promise<FieldContents | null> {
+		try {
+			const res = await apiFetch('/images/field', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ wcs })
+			});
+			return await res.json();
+		} catch (err) {
+			await showApiError('Objets du champ introuvables', err);
+			return null;
+		}
+	}
+
 	async readFits(path: string): Promise<FitsSummary | null> {
 		try {
 			const res = await apiFetch('/fits/read', {
@@ -784,12 +831,14 @@ Vous pouvez changer le dossier dans les réglages.`,
 		this.targetSheet = { mode: 'view', targetId };
 	}
 
-	openTargetCreator(onSaved?: (target: any) => void) {
+	// prefill : fiche pré-remplie (objet du catalogue), à relire avant de créer la cible
+	openTargetCreator(onSaved?: (target: any) => void, prefill: Record<string, string> = {}) {
 		this.targetSheet = {
 			mode: 'create',
 			form: {
 				name: '', usualName: '', constellation: '', otherDesignations: '', type: '', group: '',
-				magnitude: '', colorIndex: '', surfBrightness: '', size: '', ra: '', dec: '', imageRef: '', notes: ''
+				magnitude: '', colorIndex: '', surfBrightness: '', size: '', ra: '', dec: '', imageRef: '', notes: '',
+				...prefill
 			},
 			onSaved
 		};
