@@ -38,6 +38,7 @@ from PIL import Image  # noqa: E402
 import horizon  # noqa: E402
 # Typst (PDF), chargé au démarrage comme numpy : ≈ 5 ms
 import report  # noqa: E402
+import share  # noqa: E402
 
 # L'encodage Windows par défaut ferait planter print() sur certains noms d'utilisateur
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1776,6 +1777,42 @@ def report_pdf(kind: str, request: ReportRequest):
     except OSError as err:
         raise HTTPException(status_code=422, detail=f"Enregistrement impossible : {err}")
     return {"path": request.path, "bytes": len(pdf)}
+
+
+# ================= PARTAGE =================
+class ShareImageRequest(BaseModel):
+    path: str
+    # portrait (4:5), square (carré) ou original ; fit (marges noires) ou crop (recadrée)
+    frame: str = "portrait"
+    fit: str = "fit"
+    caption: str = ""
+    signature: str = ""
+    # jpeg (aperçu, enregistrement) ou png (presse-papiers)
+    format: str = "jpeg"
+    # Fichier où enregistrer l'image ; absent : l'image est renvoyée
+    savePath: Optional[str] = None
+
+
+@app.post("/api/share/image")
+def share_image(request: ShareImageRequest):
+    try:
+        image = share.compose(request.path, request.frame, request.fit, request.caption, request.signature)
+    except share.ShareError as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    fmt = "png" if request.format == "png" else "jpeg"
+    data = share.encode(image, fmt)
+    if not request.savePath:
+        return Response(content=data, media_type=f"image/{fmt}")
+    if not os.path.isabs(request.savePath):
+        raise HTTPException(status_code=422, detail="Chemin du fichier invalide")
+    temp = f"{request.savePath}.tmp"
+    try:
+        with open(temp, "wb") as f:
+            f.write(data)
+        os.replace(temp, request.savePath)
+    except OSError as err:
+        raise HTTPException(status_code=422, detail=f"Enregistrement impossible : {err}")
+    return {"path": request.savePath, "width": image.width, "height": image.height}
 
 
 # ================= TABLEAU CSV =================
