@@ -5,6 +5,7 @@ import socket
 import sqlite3
 import sys
 import threading
+import shutil
 import re
 import math
 import json
@@ -28,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fits  # noqa: E402
 import wcs  # noqa: E402
 import catalog  # noqa: E402
+import archive  # noqa: E402
 # numpy et Pillow, chargés au démarrage : chargés plus tard depuis un fil du serveur, l'exécutable
 # PyInstaller se bloque au premier calage (≈ 0,15 s de démarrage en plus)
 import align  # noqa: E402
@@ -254,10 +256,6 @@ class LocationSchema(BaseModel):
     instrumentHeight: float = 1.0
     minAltitude: Optional[float] = None
     horizon: Optional[HorizonSchema] = None
-
-
-class ExportRequest(BaseModel):
-    path: str
 
 
 # ================= SAUVEGARDES =================
@@ -831,14 +829,6 @@ def get_status():
 def shutdown_server(background_tasks: BackgroundTasks):
     background_tasks.add_task(self_terminate)
     return {"status": "shutdown scheduled"}
-
-@app.post("/api/export")
-def export_database(request: ExportRequest):
-    try:
-        backup_db(request.path)
-    except (OSError, sqlite3.Error) as err:
-        raise HTTPException(status_code=500, detail=str(err))
-    return {"status": "success"}
 
 @app.post("/api/backup/auto")
 def auto_backup(request: AutoBackupRequest):
@@ -1593,6 +1583,171 @@ def objects_in_field(request: FieldRequest):
         "targets": catalog.targets_in_field(calibration, targets),
         "credit": catalog.CATALOG_CREDIT,
     }
+
+
+# ================= ARCHIVE COMPLÈTE =================
+# La base et toutes les images dans un ZIP (archive.py), créé ou restauré en arrière-plan :
+# l'interface suit l'avancement par /api/archive/job.
+ARCHIVE_JOB = archive.Job()
+
+class ArchiveExportRequest(BaseModel):
+    path: str
+    appVersion: str = ""
+
+class ArchivePathRequest(BaseModel):
+    path: str
+
+class ArchiveRestoreRequest(BaseModel):
+    path: str
+    imagesFolder: str
+
+def archived_images(conn) -> list:
+    """Images de la base (rapports, images de référence des cibles) : chemin enregistré et chemin complet."""
+    folder = images_folder(conn)
+    stored = [r[0] for r in conn.execute("SELECT path FROM observation_images")]
+    stored += [r[0] for r in conn.execute("SELECT image_ref FROM targets")]
+    return [{"stored": p, "full": to_full_path(p, folder)} for p in stored if p and not is_web_url(p)]
+
+def archive_counts(conn) -> dict:
+    return {
+        "observations": conn.execute("SELECT COUNT(*) FROM observations").fetchone()[0],
+        "targets": conn.execute("SELECT COUNT(*) FROM targets").fetchone()[0],
+        "locations": conn.execute("SELECT COUNT(*) FROM locations").fetchone()[0],
+    }
+
+@app.get("/api/archive/plan")
+def archive_plan():
+    """Ce que contiendrait une archive faite maintenant : nombre et taille des images, images introuvables."""
+    conn = connect()
+    contents = archive.plan(archived_images(conn))
+    conn.close()
+    return {
+        "images": len(contents["images"]),
+        "imagesBytes": contents["imagesBytes"],
+        "databaseBytes": os.path.getsize(DB_PATH),
+        "missing": contents["missing"],
+    }
+
+def run_archive_export(request: ArchiveExportRequest):
+    database_copy = f"{DB_PATH}.archive"
+    try:
+        conn = connect()
+        contents = archive.plan(archived_images(conn))
+        counts = archive_counts(conn)
+        conn.close()
+        needed = contents["imagesBytes"] + os.path.getsize(DB_PATH)
+        free = shutil.disk_usage(Path(request.path).parent).free
+        if free < needed:
+            raise OSError(f"Pas assez de place : {needed / 1e9:.1f} Go nécessaires, {free / 1e9:.1f} Go libres.")
+        backup_db(database_copy)
+        info = {"appVersion": request.appVersion, "schemaVersion": LATEST_SCHEMA_VERSION, "counts": counts}
+        archive.export(request.path, database_copy, contents, info, ARCHIVE_JOB.progress)
+        ARCHIVE_JOB.finish({
+            "path": request.path,
+            "images": len(contents["images"]),
+            "missing": contents["missing"],
+            "bytes": os.path.getsize(request.path),
+        })
+    except (OSError, sqlite3.Error, ValueError) as err:
+        ARCHIVE_JOB.finish(error=f"Archive impossible : {err}")
+    finally:
+        if os.path.exists(database_copy):
+            os.remove(database_copy)
+
+@app.post("/api/archive/export")
+def archive_export(request: ArchiveExportRequest):
+    if not Path(request.path).parent.is_dir():
+        raise HTTPException(status_code=422, detail="Dossier de destination introuvable.")
+    try:
+        ARCHIVE_JOB.start("export")
+    except archive.ArchiveError as err:
+        raise HTTPException(status_code=409, detail=str(err))
+    threading.Thread(target=run_archive_export, args=(request,), daemon=True).start()
+    return ARCHIVE_JOB.state
+
+@app.post("/api/archive/inspect")
+def archive_inspect(request: ArchivePathRequest):
+    """Ce que contient une archive, avant de la restaurer."""
+    try:
+        manifest = archive.read_manifest(request.path, LATEST_SCHEMA_VERSION)
+    except (OSError, archive.ArchiveError) as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    return {
+        "createdAt": manifest.get("createdAt", ""),
+        "appVersion": manifest.get("appVersion", ""),
+        "counts": manifest.get("counts", {}),
+        "images": len(manifest.get("images", [])),
+        "imagesBytes": manifest.get("imagesBytes", 0),
+        "missing": len(manifest.get("missing", [])),
+    }
+
+def replace_database(source: str):
+    """Remplace la base : une requête en cours peut tenir le fichier ouvert quelques instants sous Windows."""
+    for attempt in range(20):
+        try:
+            os.replace(source, DB_PATH)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            threading.Event().wait(0.25)
+
+def run_archive_restore(request: ArchiveRestoreRequest):
+    restored_db = f"{DB_PATH}.restore"
+    try:
+        # Copie de sécurité de la base actuelle, comme avant une migration
+        backup_dir = Path(DB_PATH).parent / "backups"
+        backup_dir.mkdir(exist_ok=True)
+        safety = backup_dir / f"allnightlong-avant-restauration-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
+        backup_db(str(safety))
+
+        files = archive.restore_files(request.path, restored_db, request.imagesFolder, ARCHIVE_JOB.progress)
+        ARCHIVE_JOB.progress(ARCHIVE_JOB.state["total"], ARCHIVE_JOB.state["total"], "Mise à jour de la base")
+        replace_database(restored_db)
+        init_db()  # archive d'une version antérieure : migrations habituelles
+
+        conn = connect()
+        cursor = conn.cursor()
+        write_setting(cursor, "images_folder", request.imagesFolder)
+        for old, new in files["paths"].items():
+            stored = to_stored_path(new, request.imagesFolder)
+            if stored == old:
+                continue
+            cursor.execute("UPDATE observation_images SET path = ? WHERE path = ?", (stored, old))
+            cursor.execute("UPDATE targets SET image_ref = ? WHERE image_ref = ?", (stored, old))
+        conn.commit()
+        counts = archive_counts(conn)
+        conn.close()
+        ARCHIVE_JOB.finish({
+            **counts,
+            "restored": files["restored"],
+            "skipped": files["skipped"],
+            "renamed": files["renamed"],
+            "safetyCopy": str(safety),
+        })
+    except (OSError, sqlite3.Error, ValueError, KeyError, archive.ArchiveError) as err:
+        ARCHIVE_JOB.finish(error=f"Restauration impossible : {err}")
+    finally:
+        if os.path.exists(restored_db):
+            os.remove(restored_db)
+
+@app.post("/api/archive/restore")
+def archive_restore(request: ArchiveRestoreRequest):
+    """Remplace la base par celle de l'archive et extrait ses images dans le dossier choisi."""
+    if not request.imagesFolder.strip() or not os.path.isabs(request.imagesFolder):
+        raise HTTPException(status_code=422, detail="Choisissez le dossier où placer les images.")
+    try:
+        archive.read_manifest(request.path, LATEST_SCHEMA_VERSION)
+        Path(request.imagesFolder).mkdir(parents=True, exist_ok=True)
+        ARCHIVE_JOB.start("restore")
+    except (OSError, archive.ArchiveError) as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    threading.Thread(target=run_archive_restore, args=(request,), daemon=True).start()
+    return ARCHIVE_JOB.state
+
+@app.get("/api/archive/job")
+def archive_job():
+    return ARCHIVE_JOB.state
 
 
 # ================= DONNÉES À VÉRIFIER =================
