@@ -35,6 +35,8 @@ export interface SkyEvent {
 	// Soir de la nuit concernée (« AAAA-MM-JJ »)
 	nightDate: string;
 	title: string;
+	// Titre court pour une case du calendrier
+	short: string;
 	// Détails sans les heures (ajoutées à l'affichage selon le réglage)
 	detail: string;
 	// Appréciation lisible sans couleur (« favorable », « gênée par la Lune »…)
@@ -166,7 +168,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 	const QUARTER_ICONS = ['🌑', '🌓', '🌕', '🌗'];
 	for (let q = SearchMoonQuarter(new Date(from)); q.time.date.getTime() < to; q = NextMoonQuarter(q)) {
 		const t = q.time.date.getTime();
-		events.push({ id: `q-${t}`, type: 'moonPhase', icon: QUARTER_ICONS[q.quarter], time: t, nightDate: nightOf(t), title: QUARTERS[q.quarter], detail: '' });
+		events.push({ id: `q-${t}`, type: 'moonPhase', icon: QUARTER_ICONS[q.quarter], time: t, nightDate: nightOf(t), title: QUARTERS[q.quarter], short: QUARTERS[q.quarter], detail: '' });
 	}
 
 	// 2. Périodes sans Lune : nuits où la Lune est couchée (ou très fine) pendant les 3/4 de la nuit noire
@@ -175,7 +177,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 		if (run && run.nights >= 2) {
 			add({
 				id: `free-${run.first}`, type: 'moonFree', time: run.start, end: run.end, nightDate: run.first, endNight: run.last,
-				title: 'Période sans Lune',
+				title: 'Période sans Lune', short: `sans Lune · ${run.nights} nuits`,
 				detail: `${run.nights} nuits où la Lune ne gêne pas la nuit noire`
 			});
 		}
@@ -235,7 +237,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 			else verdict = shower.zhr >= 50 ? 'très favorable' : 'favorable';
 			add({
 				id: `met-${shower.name}-${year}`, type: 'meteors', time: best?.t ?? peak, nightDate: night,
-				title: shower.name,
+				title: shower.name, short: shower.name,
 				detail: `jusqu'à ${shower.zhr} météores/h au zénith${best ? ` · environ ${Math.max(1, Math.round(best.rate))}/h au mieux, radiant à ${Math.round(best.alt)}°` : ''} · Lune ${illum} %${best ? (best.moonUp ? ', levée' : ', couchée à ce moment') : ''}`,
 				verdict
 			});
@@ -248,7 +250,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 	const seen = new Set<string>();
 	const approach = (
 		type: EventType, key: string, tMin: number, limit: number, sunBelow: number,
-		a: (date: Date) => { ra: number; dec: number }, b: (date: Date) => { ra: number; dec: number }, title: string
+		a: (date: Date) => { ra: number; dec: number }, b: (date: Date) => { ra: number; dec: number }, title: string, short: string
 	) => {
 		const nights = [nightOf(tMin)];
 		const hour = new Date(tMin).getHours();
@@ -262,20 +264,20 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 		const id = `${key}-${best.night}`;
 		if (seen.has(id)) return;
 		seen.add(id);
-		add({ id, type, time: best.t, nightDate: best.night, title, detail: `à ${deg(best.sep)}° · hauteur ${Math.round(best.alt)}°` });
+		add({ id, type, time: best.t, nightDate: best.night, title, short: `${short} ${deg(best.sep)}°`, detail: `à ${deg(best.sep)}° · hauteur ${Math.round(best.alt)}°` });
 	};
 
 	for (const planet of PLANETS) {
 		const f = (t: number) => AngleBetween(moonGeo(t), GeoVector(planet.body, new Date(t), true));
 		for (const t of closeApproaches(f, from, to, 3 * HOUR, MOON_LIMIT + 2)) {
-			approach('moonPlanet', `mp-${planet.name}`, t, MOON_LIMIT, -6, moonTopo, bodyCoords(planet.body, observer), `La Lune près ${planet.de}`);
+			approach('moonPlanet', `mp-${planet.name}`, t, MOON_LIMIT, -6, moonTopo, bodyCoords(planet.body, observer), `La Lune près ${planet.de}`, `Lune–${planet.name}`);
 		}
 	}
 	for (const star of STARS) {
 		const f = (t: number) => AngleBetween(moonGeo(t), starVector(star, t));
 		const coords = () => ({ ra: star.ra, dec: star.dec });
 		for (const t of closeApproaches(f, from, to, 3 * HOUR, MOON_LIMIT + 2)) {
-			approach('moonStar', `ms-${star.name}`, t, MOON_LIMIT, -9, moonTopo, coords, `La Lune près ${star.near}`);
+			approach('moonStar', `ms-${star.name}`, t, MOON_LIMIT, -9, moonTopo, coords, `La Lune près ${star.near}`, `Lune–${star.name}`);
 		}
 	}
 	for (let i = 0; i < PLANETS.length; i++) {
@@ -283,7 +285,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 			const p = PLANETS[i], q = PLANETS[j];
 			const f = (t: number) => AngleBetween(GeoVector(p.body, new Date(t), true), GeoVector(q.body, new Date(t), true));
 			for (const t of closeApproaches(f, from, to, DAY, PLANET_LIMIT + 1)) {
-				approach('planets', `pp-${p.name}-${q.name}`, t, PLANET_LIMIT, -6, bodyCoords(p.body, observer), bodyCoords(q.body, observer), `${p.name} et ${q.name} proches`);
+				approach('planets', `pp-${p.name}-${q.name}`, t, PLANET_LIMIT, -6, bodyCoords(p.body, observer), bodyCoords(q.body, observer), `${p.name} et ${q.name} proches`, `${p.name}–${q.name}`);
 			}
 		}
 	}
@@ -297,7 +299,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 		const mag = Illumination(planet.body, new Date(t)).mag;
 		add({
 			id: `opp-${planet.name}-${t}`, type: 'planet', time: t, nightDate: nightOf(t),
-			title: `Opposition ${planet.de}`,
+			title: `Opposition ${planet.de}`, short: `Opposition ${planet.de}`,
 			detail: `visible toute la nuit · magnitude ${deg(mag)} · au plus haut ${Math.round(culmination)}°`
 		});
 	}
@@ -309,7 +311,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 			const evening = e.visibility === 'evening';
 			add({
 				id: `elo-${planet.name}-${t}`, type: 'planet', time: t, nightDate: nightOf(t),
-				title: `${planet.name} au plus loin du Soleil`,
+				title: `${planet.name} au plus loin du Soleil`, short: `${planet.name} au plus loin`,
 				detail: `${Math.round(e.elongation)}° du Soleil · visible ${evening ? 'le soir, après le coucher du Soleil' : 'le matin, avant le lever du Soleil'}`
 			});
 			start = t + 5 * DAY;
@@ -325,7 +327,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 		if (Math.max(...alts) <= 0) continue;
 		add({
 			id: `lun-${peak}`, type: 'eclipse', time: peak, nightDate: nightOf(peak),
-			title: LUNAR[e.kind] ?? 'Éclipse de Lune',
+			title: LUNAR[e.kind] ?? 'Éclipse de Lune', short: 'Éclipse de Lune',
 			detail: `Lune à ${Math.round(Math.max(0, alts[1]))}° au maximum${e.sd_total ? ` · totalité ${Math.round(2 * e.sd_total)} min` : ''}`,
 			verdict: alts[1] > 0 ? undefined : 'en partie seulement (Lune basse)'
 		});
@@ -336,7 +338,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 		if (Math.max(e.partial_begin.altitude, e.peak.altitude, e.partial_end.altitude) <= 0) continue;
 		add({
 			id: `sol-${peak}`, type: 'eclipse', time: peak, nightDate: nightOf(peak),
-			title: SOLAR[e.kind] ?? 'Éclipse de Soleil',
+			title: SOLAR[e.kind] ?? 'Éclipse de Soleil', short: 'Éclipse de Soleil',
 			detail: `${Math.round(e.obscuration * 100)} % du Soleil caché · Soleil à ${Math.round(Math.max(0, e.peak.altitude))}° · filtre solaire indispensable`
 		});
 	}

@@ -459,6 +459,7 @@ class AppState {
 	// Onglet Cette nuit : la nuit choisie, ou la liste des événements à venir ; types d'événements masqués
 	planView = $state<'night' | 'upcoming'>('night');
 	planHiddenEventTypes = $state<string[]>(remembered('planHiddenEventTypes', []));
+	planEventsLayout = $state<'calendar' | 'list'>(remembered('planEventsLayout', 'calendar'));
 	// Prévisions de nébulosité par lieu et par nuit (clé « lieu|nuit »), et leur état
 	forecasts = $state<Record<string, ForecastReading[]>>({});
 	forecastStatus = $state<Record<string, string>>({});
@@ -625,7 +626,7 @@ class AppState {
 		return this.locations.find(l => l.id === recent?.locationId) ?? this.locations[0] ?? null;
 	}
 
-	setPlanPreference(key: 'planLocationId' | 'planList' | 'planSort' | 'planHideEmpty' | 'planHiddenEventTypes', value: any) {
+	setPlanPreference(key: 'planLocationId' | 'planList' | 'planSort' | 'planHideEmpty' | 'planHiddenEventTypes' | 'planEventsLayout', value: any) {
 		(this as any)[key] = value;
 		try { localStorage.setItem(`allnightlong.${key}`, JSON.stringify(value)); } catch { /* stockage indisponible */ }
 	}
