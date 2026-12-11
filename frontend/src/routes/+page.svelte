@@ -12,6 +12,7 @@
 	import CsvModal from '$lib/components/CsvModal.svelte';
 	import ShareModal from '$lib/components/ShareModal.svelte';
 	import LocationModal from '$lib/components/LocationModal.svelte';
+	import TonightView from '$lib/components/TonightView.svelte';
 	import ObservationBoard from '$lib/components/ObservationBoard.svelte';
 	import TargetSheetModal from '$lib/components/TargetSheetModal.svelte';
 	import SettingsModal from '$lib/components/SettingsModal.svelte';
@@ -30,6 +31,10 @@
 		{#if appState.leftTab === 'observations'}
 			<!-- Toutes les observations, en cartes (onglet Observations) -->
 			<ObservationBoard />
+
+		{:else if appState.leftTab === 'tonight'}
+			<!-- Planification d'une nuit (onglet Cette nuit) -->
+			<TonightView />
 
 		{:else if appState.activeTarget}
 			

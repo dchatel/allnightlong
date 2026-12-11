@@ -1,6 +1,7 @@
 import hmac
 import csv
 import os
+import time
 import signal
 import socket
 import sqlite3
@@ -127,6 +128,8 @@ class TargetSchema(BaseModel):
     dec: str = ""
     imageRef: str = ""
     notes: str = ""
+    # Dans la liste « À observer » de la planification
+    toObserve: bool = False
 
 # Une cible vue dans une observation : la hauteur et les notes lui sont propres
 # (les poses sont celles du champ, communes à toutes ses cibles)
@@ -212,6 +215,11 @@ class SettingsSchema(BaseModel):
     autoBackupFolder: str = ""
     autoBackupFrequency: str = "daily"  # "close" (à chaque fermeture), "daily", "weekly"
     autoBackupKeep: int = 10            # nombre de copies gardées dans le dossier
+    # Planification : début de la nuit utile (Soleil sous -18° ou -12°), distance minimale à la Lune (°)
+    # à la nouvelle Lune et à la pleine Lune (entre les deux : selon l'illumination)
+    planTwilight: str = "astro"   # "astro" ou "nautical"
+    planMoonNew: int = 15
+    planMoonFull: int = 60
     # En lecture seule : date de la dernière sauvegarde réussie, et dernière erreur
     autoBackupLast: str = ""
     autoBackupError: str = ""
@@ -419,6 +427,9 @@ def settings_from_db(conn) -> "SettingsSchema":
         autoBackupFolder=read_setting(conn, "auto_backup_folder"),
         autoBackupFrequency=frequency if frequency in AUTO_BACKUP_FREQUENCIES else "daily",
         autoBackupKeep=keep if keep in AUTO_BACKUP_KEEPS else 10,
+        planTwilight="nautical" if read_setting(conn, "plan_twilight", "astro") == "nautical" else "astro",
+        planMoonNew=int_setting(conn, "plan_moon_new", 15),
+        planMoonFull=int_setting(conn, "plan_moon_full", 60),
         autoBackupLast=read_setting(conn, "auto_backup_last"),
         autoBackupError=read_setting(conn, "auto_backup_error"),
     )
@@ -429,6 +440,12 @@ def font_scale(conn) -> int:
     except ValueError:
         return 100
     return value if value in FONT_SCALES else 100
+
+def int_setting(conn, key: str, default: int) -> int:
+    try:
+        return int(read_setting(conn, key, str(default)))
+    except ValueError:
+        return default
 
 def weather_margin(conn) -> int:
     try:
@@ -470,7 +487,7 @@ def guess_image_details(path: str):
 
 
 # ================= INITIALISATION & MIGRATIONS =================
-LATEST_SCHEMA_VERSION = 10
+LATEST_SCHEMA_VERSION = 11
 
 def migrate_to_v4(conn):
     # Reconstruction de la table observations : SQLite ne sait pas retirer une clé étrangère.
@@ -817,6 +834,13 @@ def init_db():
         cursor.execute("UPDATE schema_version SET version = 10")
         current_version = 10
         print("Migration vers DB v10 (calage des images) effectuée.")
+
+    # --- VERSION 11: Cibles « à observer » (planification) ---
+    if current_version < 11:
+        cursor.execute("ALTER TABLE targets ADD COLUMN to_observe INTEGER DEFAULT 0")
+        cursor.execute("UPDATE schema_version SET version = 11")
+        current_version = 11
+        print("Migration vers DB v11 (cibles à observer) effectuée.")
     conn.commit()
     conn.close()
 
@@ -844,7 +868,7 @@ def auto_backup(request: AutoBackupRequest):
 def get_targets():
     conn = connect()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, name, usual_name, constellation, other_designations, type, group_name, magnitude, color_index, surf_brightness, size, ra, dec, image_ref, notes FROM targets")
+    cursor.execute("SELECT id, name, usual_name, constellation, other_designations, type, group_name, magnitude, color_index, surf_brightness, size, ra, dec, image_ref, notes, to_observe FROM targets")
     rows = cursor.fetchall()
     folder = images_folder(conn)
     conn.close()
@@ -854,7 +878,8 @@ def get_targets():
         TargetSchema(
             id=r[0], name=r[1], usualName=r[2], constellation=r[3], otherDesignations=r[4],
             type=r[5], group=r[6], magnitude=r[7], colorIndex=r[8], surfBrightness=r[9],
-            size=r[10], ra=r[11], dec=r[12], imageRef=to_full_path(r[13] or "", folder), notes=r[14]
+            size=r[10], ra=r[11], dec=r[12], imageRef=to_full_path(r[13] or "", folder), notes=r[14],
+            toObserve=bool(r[15])
         ) for r in rows
     ]
 
@@ -867,22 +892,38 @@ def save_target(target: TargetSchema):
     if target.id:
         # Mise à jour
         cursor.execute("""
-            UPDATE targets SET name=?, usual_name=?, constellation=?, other_designations=?, type=?, group_name=?, magnitude=?, color_index=?, surf_brightness=?, size=?, ra=?, dec=?, image_ref=?, notes=?
+            UPDATE targets SET name=?, usual_name=?, constellation=?, other_designations=?, type=?, group_name=?, magnitude=?, color_index=?, surf_brightness=?, size=?, ra=?, dec=?, image_ref=?, notes=?, to_observe=?
             WHERE id=?
-        """, (target.name, target.usualName, target.constellation, target.otherDesignations, target.type, target.group, target.magnitude, target.colorIndex, target.surfBrightness, target.size, target.ra, target.dec, stored_ref, target.notes, target.id))
+        """, (target.name, target.usualName, target.constellation, target.otherDesignations, target.type, target.group, target.magnitude, target.colorIndex, target.surfBrightness, target.size, target.ra, target.dec, stored_ref, target.notes, int(target.toObserve), target.id))
         target_id = target.id
     else:
         # Création
         cursor.execute("""
-            INSERT INTO targets (name, usual_name, constellation, other_designations, type, group_name, magnitude, color_index, surf_brightness, size, ra, dec, image_ref, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (target.name, target.usualName, target.constellation, target.otherDesignations, target.type, target.group, target.magnitude, target.colorIndex, target.surfBrightness, target.size, target.ra, target.dec, stored_ref, target.notes))
+            INSERT INTO targets (name, usual_name, constellation, other_designations, type, group_name, magnitude, color_index, surf_brightness, size, ra, dec, image_ref, notes, to_observe)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (target.name, target.usualName, target.constellation, target.otherDesignations, target.type, target.group, target.magnitude, target.colorIndex, target.surfBrightness, target.size, target.ra, target.dec, stored_ref, target.notes, int(target.toObserve)))
         target_id = cursor.lastrowid
         
     conn.commit()
     conn.close()
     target.id = target_id
     return target
+
+class ToObserveRequest(BaseModel):
+    value: bool
+
+# La case ☆ « À observer » se coche sans passer par la modification de la cible
+@app.post("/api/targets/{target_id}/to-observe")
+def set_to_observe(target_id: int, request: ToObserveRequest):
+    conn = connect()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE targets SET to_observe = ? WHERE id = ?", (int(request.value), target_id))
+    found = cursor.rowcount
+    conn.commit()
+    conn.close()
+    if not found:
+        raise HTTPException(status_code=404, detail="Cible introuvable")
+    return {"id": target_id, "toObserve": request.value}
 
 @app.delete("/api/targets/{target_id}")
 def delete_target(target_id: int):
@@ -1082,6 +1123,10 @@ def save_settings(settings: SettingsSchema):
         raise HTTPException(status_code=422, detail="Le dossier des images doit être un chemin complet (ex. E:\\Astro).")
     if not 0 <= settings.weatherMarginHours <= 6:
         raise HTTPException(status_code=422, detail="La marge météo doit être comprise entre 0 et 6 heures.")
+    if settings.planTwilight not in ("astro", "nautical"):
+        raise HTTPException(status_code=422, detail="Début de nuit inconnu.")
+    if not (0 <= settings.planMoonNew <= 90 and 0 <= settings.planMoonFull <= 120):
+        raise HTTPException(status_code=422, detail="Distance à la Lune hors limites (0 à 90° à la nouvelle Lune, 0 à 120° à la pleine Lune).")
     if settings.fontScale not in FONT_SCALES:
         raise HTTPException(status_code=422, detail="Taille du texte inconnue.")
     backup_folder = settings.autoBackupFolder.strip()
@@ -1098,6 +1143,9 @@ def save_settings(settings: SettingsSchema):
     write_setting(cursor, "images_folder", folder)
     write_setting(cursor, "weather_margin_hours", str(settings.weatherMarginHours))
     write_setting(cursor, "font_scale", str(settings.fontScale))
+    write_setting(cursor, "plan_twilight", settings.planTwilight)
+    write_setting(cursor, "plan_moon_new", str(settings.planMoonNew))
+    write_setting(cursor, "plan_moon_full", str(settings.planMoonFull))
     write_setting(cursor, "auto_backup_enabled", "1" if settings.autoBackupEnabled else "0")
     write_setting(cursor, "auto_backup_folder", backup_folder)
     write_setting(cursor, "auto_backup_frequency", settings.autoBackupFrequency)
@@ -1316,6 +1364,31 @@ def fetch_open_meteo(lat: float, lon: float, first: datetime, last: datetime) ->
             readings[f"{moment:%Y-%m-%d %H:%M}"] = {column: hourly.get(variable, [None] * (n + 1))[n]
                                                      for variable, column in OPEN_METEO_VARIABLES.items()}
     return readings
+
+# Prévisions de nébulosité pour la planification : non enregistrées, gardées 30 min en mémoire
+FORECAST_CACHE: dict = {}
+FORECAST_TTL_S = 30 * 60
+
+@app.get("/api/forecast")
+def get_forecast(lat: float, lon: float, start: str, end: str):
+    """Nébulosité horaire prévue entre deux heures TU (« AAAA-MM-JJ HH:MM ») ; vide au-delà de 16 jours."""
+    try:
+        first = datetime.strptime(start, "%Y-%m-%d %H:%M")
+        last = datetime.strptime(end, "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Dates de prévision invalides")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if last < now - timedelta(days=1) or first > now + timedelta(days=16):
+        return []
+    key = (round(lat, 3), round(lon, 3), start, end)
+    cached = FORECAST_CACHE.get(key)
+    if cached and time.time() - cached[0] < FORECAST_TTL_S:
+        return cached[1]
+    readings = fetch_open_meteo(lat, lon, first, last)
+    result = [{"time": moment, "cloudLow": values.get("cloud_low"), "cloudMid": values.get("cloud_mid"),
+               "cloudHigh": values.get("cloud_high")} for moment, values in sorted(readings.items())]
+    FORECAST_CACHE[key] = (time.time(), result)
+    return result
 
 @app.get("/api/sessions/{session_id}/weather", response_model=List[WeatherReadingSchema])
 def get_weather(session_id: int):

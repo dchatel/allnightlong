@@ -14,6 +14,7 @@ import {
 	Spherical,
 	VectorFromSphere
 } from 'astronomy-engine';
+import type { Horizon as HorizonProfile } from '$lib/state.svelte';
 
 export { Observer };
 
@@ -105,4 +106,12 @@ export function moonIllumination(date: Date) {
 // "AAAA-MM-JJ HH:MM" (TU) → Date
 export function utcDate(text: string) {
 	return new Date(text.replace(' ', 'T') + (text.length > 10 ? ':00Z' : 'T00:00:00Z'));
+}
+
+// Hauteur de l'horizon dans une direction (azimut en degrés, interpolé entre deux degrés)
+export function horizonAt(horizon: HorizonProfile | null | undefined, azimuth: number) {
+	if (!horizon) return 0;
+	const a = ((azimuth % 360) + 360) % 360;
+	const i = Math.floor(a), t = a - i;
+	return horizon.alt[i] * (1 - t) + horizon.alt[(i + 1) % 360] * t;
 }

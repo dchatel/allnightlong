@@ -76,12 +76,14 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 ## Planification
 
-- [ ] Créneau utile par cible et par nuit : au-dessus de l'horizon réel du lieu, en nuit astronomique, assez loin de la Lune, croisé avec la météo prévue (`AltitudeChart`, `WeatherChart`, `HorizonView`).
+- [x] Créneau utile par cible et par nuit : au-dessus de l'horizon réel du lieu, en nuit astronomique, assez loin de la Lune, croisé avec la météo prévue (`AltitudeChart`, `WeatherChart`, `HorizonView`). Onglet « Cette nuit » (lot 25) : liste ☆ « À observer », nuit astronomique ou nautique, distance à la Lune selon l'illumination, nébulosité Open-Meteo à 16 jours, heures locales.
+- [ ] Les prochaines nuits d'une cible : grille de 14 nuits sur sa fiche (durée utile, Lune, nébulosité prévue) pour répondre à « quand viser M 31 ? ».
+- [ ] Graphique de hauteur déplié dans « Cette nuit » : passer en heures locales et l'aligner sur l'axe des créneaux (il est en TU, comme dans les observations).
 - [ ] Événements à venir : pluies d'étoiles filantes, conjonctions, nouvelle Lune, croisés avec les prévisions météo.
 
 ## Statistiques
 
-- [ ] Temps de pose cumulé par cible sur toutes les nuits (ex. « M 31 : 3 h 40 sur 4 nuits »).
+- [x] Temps de pose cumulé par cible sur toutes les nuits (ex. « M 31 : 3 h 40 sur 4 nuits ») : sur la fiche de la cible et dans « Cette nuit » (lot 25).
 - [ ] Ce qui marche vraiment : taux de poses bonnes selon humidité, vent, Lune, Bortle et lieu.
 - [ ] Calendrier des nuits façon tableau d'activité, l'intensité (pas la teinte) indiquant le temps de pose.
 - [ ] Progression dans les catalogues (Messier, Caldwell, Herschel 400) : ce qui manque, et ce qui est visible ce soir.
@@ -96,5 +98,5 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 1. ~~Titre, taille des polices, sauvegarde automatique~~ (fait).
 2. ~~Calage FITS, puis superposition Aladin, puis objets dans le champ~~ (fait).
 3. ~~Exports : archive ZIP avec images, PDF Typst, CSV, Partager~~ (fait).
-4. Créneau utile et temps cumulé par cible.
+4. ~~Créneau utile et temps cumulé par cible~~ (fait), puis les prochaines nuits d'une cible.
 5. Planétarium, une fois les questions ouvertes tranchées (export Stellarium éventuel en bonus), puis carte de repérage par cible.
