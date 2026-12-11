@@ -456,6 +456,8 @@ class AppState {
 	planHideEmpty = $state<boolean>(remembered('planHideEmpty', false));
 	// Cible d'où l'on vient (grille des prochaines nuits) : toujours affichée, dépliée et mise en évidence
 	planFocusTargetId = $state<number | null>(null);
+	// D'où vient la cible mise en avant (« depuis sa fiche », « depuis l'événement »)
+	planFocusFrom = $state('depuis sa fiche');
 	// Onglet Cette nuit : la nuit choisie, ou la liste des événements à venir ; types d'événements masqués
 	planView = $state<'night' | 'upcoming'>('night');
 	planHiddenEventTypes = $state<string[]>(remembered('planHiddenEventTypes', []));

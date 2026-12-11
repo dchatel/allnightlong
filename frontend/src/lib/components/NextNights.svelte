@@ -70,6 +70,8 @@
 	function open(date: string) {
 		appState.planNight = date;
 		appState.planFocusTargetId = target.id;
+		appState.planFocusFrom = 'depuis sa fiche';
+		appState.planView = 'night';
 		appState.leftTab = 'tonight';
 	}
 </script>

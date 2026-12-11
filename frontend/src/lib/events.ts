@@ -41,6 +41,19 @@ export interface SkyEvent {
 	detail: string;
 	// Appréciation lisible sans couleur (« favorable », « gênée par la Lune »…)
 	verdict?: string;
+	// Noms de l'objet du ciel profond concerné, pour retrouver la cible correspondante
+	objects?: string[];
+}
+
+// Désignations comparables : « M 45 », « M45 », « m-45 » → « m45 » (comme le catalogue)
+const nameKey = (name: string) => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s_\-.]/g, '');
+
+// Cible de l'utilisateur concernée par un événement (désignation principale, nom usuel ou autre désignation)
+export function eventTarget<T extends { name?: string; usualName?: string; otherDesignations?: string }>(e: SkyEvent, targets: T[]): T | null {
+	if (!e.objects?.length) return null;
+	const wanted = new Set(e.objects.map(nameKey));
+	return targets.find(t => [t.name, t.usualName, ...(t.otherDesignations ?? '').split(/[,;/]/)]
+		.some(n => n && wanted.has(nameKey(n.trim())))) ?? null;
 }
 
 // --- Grands essaims (IMO) : longitude solaire du maximum (J2000), ZHR, radiant ---
@@ -59,9 +72,9 @@ const SHOWERS = [
 
 // Objets brillants que la Lune approche souvent (J2000)
 const STARS = [
-	{ name: 'Pléiades', near: 'des Pléiades (M 45)', ra: 3.791, dec: 24.12 },
+	{ name: 'Pléiades', near: 'des Pléiades (M 45)', ra: 3.791, dec: 24.12, objects: ['M 45', 'Pléiades', 'Pleiades', 'Mel 22'] },
 	{ name: 'Aldébaran', near: 'd’Aldébaran', ra: 4.599, dec: 16.51 },
-	{ name: 'Ruche', near: 'de la Ruche (M 44)', ra: 8.667, dec: 19.67 },
+	{ name: 'Ruche', near: 'de la Ruche (M 44)', ra: 8.667, dec: 19.67, objects: ['M 44', 'Ruche', 'Praesepe', 'Beehive Cluster', 'NGC 2632'] },
 	{ name: 'Régulus', near: 'de Régulus', ra: 10.139, dec: 11.97 },
 	{ name: 'Épi', near: 'de l’Épi (Spica)', ra: 13.42, dec: -11.16 },
 	{ name: 'Antarès', near: 'd’Antarès', ra: 16.49, dec: -26.43 }
@@ -250,7 +263,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 	const seen = new Set<string>();
 	const approach = (
 		type: EventType, key: string, tMin: number, limit: number, sunBelow: number,
-		a: (date: Date) => { ra: number; dec: number }, b: (date: Date) => { ra: number; dec: number }, title: string, short: string
+		a: (date: Date) => { ra: number; dec: number }, b: (date: Date) => { ra: number; dec: number }, title: string, short: string, objects?: string[]
 	) => {
 		const nights = [nightOf(tMin)];
 		const hour = new Date(tMin).getHours();
@@ -264,7 +277,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 		const id = `${key}-${best.night}`;
 		if (seen.has(id)) return;
 		seen.add(id);
-		add({ id, type, time: best.t, nightDate: best.night, title, short: `${short} ${deg(best.sep)}°`, detail: `à ${deg(best.sep)}° · hauteur ${Math.round(best.alt)}°` });
+		add({ id, type, time: best.t, nightDate: best.night, title, short: `${short} ${deg(best.sep)}°`, objects, detail: `à ${deg(best.sep)}° · hauteur ${Math.round(best.alt)}°` });
 	};
 
 	for (const planet of PLANETS) {
@@ -277,7 +290,7 @@ export function computeEvents(location: Location, fromNight: string, lastNight: 
 		const f = (t: number) => AngleBetween(moonGeo(t), starVector(star, t));
 		const coords = () => ({ ra: star.ra, dec: star.dec });
 		for (const t of closeApproaches(f, from, to, 3 * HOUR, MOON_LIMIT + 2)) {
-			approach('moonStar', `ms-${star.name}`, t, MOON_LIMIT, -9, moonTopo, coords, `La Lune près ${star.near}`, `Lune–${star.name}`);
+			approach('moonStar', `ms-${star.name}`, t, MOON_LIMIT, -9, moonTopo, coords, `La Lune près ${star.near}`, `Lune–${star.name}`, 'objects' in star ? star.objects : undefined);
 		}
 	}
 	for (let i = 0; i < PLANETS.length; i++) {

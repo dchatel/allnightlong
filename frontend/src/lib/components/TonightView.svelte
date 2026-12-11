@@ -320,7 +320,7 @@
 									onclick={e => (e.stopPropagation(), appState.toggleToObserve(row.target))}>{row.target.toObserve ? '★' : '☆'}</button>
 								<div class="min-w-0">
 									<div class="text-sm font-bold text-white truncate">
-										{row.target.name}{#if row.target.id === appState.planFocusTargetId}<span class="ml-1.5 text-[10px] font-normal text-surface-300">◀ depuis sa fiche</span>{/if}
+										{row.target.name}{#if row.target.id === appState.planFocusTargetId}<span class="ml-1.5 text-[10px] font-normal text-surface-300">◀ {appState.planFocusFrom}</span>{/if}
 									</div>
 									<div class="text-[11px] text-surface-400 truncate">
 										{totals.minutes > 0 ? `déjà ${minutesText(totals.minutes)} · ${totals.nights} nuit${totals.nights > 1 ? 's' : ''}` : 'jamais observée'}

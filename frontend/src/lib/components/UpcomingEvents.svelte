@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { appState, type Location } from '$lib/state.svelte';
-	import { cachedEvents, EVENT_TYPES, nightAfterMonths, type EventType, type SkyEvent } from '$lib/events';
+	import { cachedEvents, EVENT_TYPES, eventTarget, nightAfterMonths, type EventType, type SkyEvent } from '$lib/events';
 	import { currentNightDate, isClear, nightFrame, planTime, shiftNight } from '$lib/planning';
 
 	// Vue « À venir » de l'onglet Cette nuit : les événements des prochains mois en calendrier (une case
@@ -153,7 +153,11 @@
 		return rows;
 	});
 
-	function open(night: string) {
+	// Ouvre la nuit ; depuis un événement qui concerne une cible, la met en avant et déplie sa ligne
+	function open(night: string, e?: SkyEvent) {
+		const target = e ? eventTarget(e, appState.targets) : null;
+		appState.planFocusTargetId = target?.id ?? null;
+		appState.planFocusFrom = "depuis l'événement";
 		appState.planNight = night;
 		appState.planView = 'night';
 	}
@@ -235,7 +239,7 @@
 								<!-- Événements de la nuit -->
 								<div class="cell-events" style="grid-column: {i + 1}; grid-row: 3">
 									{#each d.items as e (e.id)}
-										<button type="button" class="ev ev-hover" onclick={() => open(d.night)}
+										<button type="button" class="ev ev-hover" onclick={() => open(d.night, e)}
 											onmouseenter={ev => showTip(ev, e)} onmouseleave={hideTip} onfocus={ev => showTip(ev, e)} onblur={hideTip}>
 											<span class="shrink-0 w-4 text-center">{e.icon}</span>
 											<span class="truncate">{e.short}</span>
@@ -264,7 +268,7 @@
 							<div class="divide-y divide-[#2a2a2d]/60">
 								{#each week.items as e (e.id)}
 									{@const sky = weather(e)}
-									<button type="button" onclick={() => open(e.nightDate)} class="event-row w-full text-left grid gap-3 py-1.5 px-2 rounded"
+									<button type="button" onclick={() => open(e.nightDate, e)} class="event-row w-full text-left grid gap-3 py-1.5 px-2 rounded"
 										title="Ouvrir la nuit dans Cette nuit">
 										<span class="text-base leading-5 text-center">{e.icon}</span>
 										<span class="text-xs text-surface-300 leading-5 whitespace-nowrap">
@@ -298,6 +302,7 @@
 </div>
 
 {#if tip}
+	{@const target = eventTarget(tip.e, appState.targets)}
 	<!-- Détail de l'événement survolé -->
 	<div class="tip" style="left: {tip.x}px; top: {tip.y}px" class:tip-above={tip.above} role="tooltip">
 		<div class="text-sm text-white"><b>{tip.e.icon} {tip.e.title}</b></div>
@@ -311,7 +316,7 @@
 		{#if tip.e.verdict}<div class="text-xs text-white mt-1">{tip.e.verdict}</div>{/if}
 		{#if tip.e.detail}<div class="text-xs text-surface-300 mt-1">{tip.e.detail}</div>{/if}
 		{#if tip.sky}<div class="text-xs text-surface-200 mt-1">{tip.sky}</div>{/if}
-		<div class="text-[10px] text-surface-500 mt-1.5">Clic : ouvrir la nuit</div>
+		<div class="text-[10px] text-surface-500 mt-1.5">Clic : ouvrir la nuit{target ? `, ta cible ${target.name} mise en avant` : ''}</div>
 	</div>
 {/if}
 
