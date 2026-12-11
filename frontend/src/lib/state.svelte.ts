@@ -9,6 +9,7 @@ import { runChecks } from '$lib/checks';
 import { targetFromObject } from '$lib/catalog';
 import { currentNightDate, type ForecastReading } from '$lib/planning';
 import { slide, fade } from 'svelte/transition';
+import { untrack } from 'svelte';
 
 // En production, le port est annoncé par le backend à son démarrage
 let apiUrl = dev ? "http://127.0.0.1:8000/api" : "";
@@ -27,6 +28,7 @@ export type Settings = {
 	planMoonNew: number;
 	planMoonFull: number;
 	planTimeZone: 'local' | 'utc';
+	planEventsMonths: number;
 	// Lecture seule, remplis par le backend
 	autoBackupLast?: string;
 	autoBackupError?: string;
@@ -454,6 +456,9 @@ class AppState {
 	planHideEmpty = $state<boolean>(remembered('planHideEmpty', false));
 	// Cible d'où l'on vient (grille des prochaines nuits) : toujours affichée, dépliée et mise en évidence
 	planFocusTargetId = $state<number | null>(null);
+	// Onglet Cette nuit : la nuit choisie, ou la liste des événements à venir ; types d'événements masqués
+	planView = $state<'night' | 'upcoming'>('night');
+	planHiddenEventTypes = $state<string[]>(remembered('planHiddenEventTypes', []));
 	// Prévisions de nébulosité par lieu et par nuit (clé « lieu|nuit »), et leur état
 	forecasts = $state<Record<string, ForecastReading[]>>({});
 	forecastStatus = $state<Record<string, string>>({});
@@ -496,7 +501,8 @@ class AppState {
 		planTwilight: 'astro',
 		planMoonNew: 15,
 		planMoonFull: 60,
-		planTimeZone: 'local'
+		planTimeZone: 'local',
+		planEventsMonths: 3
 	});
 	private closing = false;
 
@@ -619,15 +625,16 @@ class AppState {
 		return this.locations.find(l => l.id === recent?.locationId) ?? this.locations[0] ?? null;
 	}
 
-	setPlanPreference(key: 'planLocationId' | 'planList' | 'planSort' | 'planHideEmpty', value: any) {
+	setPlanPreference(key: 'planLocationId' | 'planList' | 'planSort' | 'planHideEmpty' | 'planHiddenEventTypes', value: any) {
 		(this as any)[key] = value;
 		try { localStorage.setItem(`allnightlong.${key}`, JSON.stringify(value)); } catch { /* stockage indisponible */ }
 	}
 
 	// Nébulosité prévue pour la nuit (au-delà de 16 jours ou hors ligne : rien)
 	// Clé « lieu|nuit » ; une autre clé pour une plage de plusieurs nuits (grille des prochaines nuits)
+	// Appelée depuis des effets : les lectures ne sont pas suivies, pour qu'une erreur ne relance pas la requête en boucle
 	async loadForecast(location: Location, nightDate: string, t0: number, t1: number, key = `${location.id}|${nightDate}`) {
-		if (this.forecasts[key] || this.forecastStatus[key] === 'loading') return;
+		if (untrack(() => this.forecasts[key] || this.forecastStatus[key] === 'loading')) return;
 		const stamp = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
 		this.forecastStatus[key] = 'loading';
 		try {

@@ -7,6 +7,8 @@
 	} from '$lib/planning';
 	import AltitudeChart, { CHART_LEFT, CHART_RIGHT } from './AltitudeChart.svelte';
 	import { tick } from 'svelte';
+	import UpcomingEvents from './UpcomingEvents.svelte';
+	import { cachedEvents, eventsOfNight } from '$lib/events';
 
 	// Onglet « Cette nuit » : pour chaque cible, quand elle est utilisable cette nuit et, sinon, pourquoi.
 	// Heures locales : on prépare sa soirée à l'heure de la montre.
@@ -45,6 +47,15 @@
 		if (id == null) return;
 		expanded = id;
 		tick().then(() => rowElements[id]?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+	});
+
+	// Événements de la nuit (calculés sur un mois autour d'elle : la période sans Lune qui la contient)
+	let nightSkyEvents = $derived.by(() => {
+		if (!location || appState.planView !== 'night') return [];
+		const darkLimit = appState.settings.planTwilight === 'nautical' ? -12 : -18;
+		const all = cachedEvents(location, shiftNight(appState.planNight, -15), shiftNight(appState.planNight, 15), darkLimit);
+		const hidden = new Set(appState.planHiddenEventTypes);
+		return eventsOfNight(all, appState.planNight).filter(e => !hidden.has(e.type));
 	});
 
 	let plan = $derived(location ? planNight(appState.planNight, location, candidates, appState.settings, forecast) : null);
@@ -136,8 +147,15 @@
 </script>
 
 <section class="flex flex-col min-h-0 h-full" bind:clientWidth={width}>
-	<!-- Nuit, lieu, liste, tri -->
+	<!-- La nuit ou les événements à venir ; nuit, lieu, liste, tri -->
 	<div class="flex flex-wrap items-center gap-3 mb-4">
+		<div class="flex rounded border border-[#444] overflow-hidden text-xs" role="tablist" aria-label="Vue">
+			{#each [{ key: 'night', label: 'La nuit' }, { key: 'upcoming', label: 'À venir' }] as view (view.key)}
+				<button role="tab" aria-selected={appState.planView === view.key} class="view-btn" class:view-active={appState.planView === view.key}
+					onclick={() => (appState.planView = view.key as 'night' | 'upcoming')}>{appState.planView === view.key ? '✓ ' : ''}{view.label}</button>
+			{/each}
+		</div>
+		{#if appState.planView === 'night'}
 		<button class="nav-btn" title="Nuit précédente" onclick={() => (appState.planNight = shiftNight(appState.planNight, -1))}>‹</button>
 		<h2 class="text-lg font-bold text-white min-w-[15rem] text-center">{nightLabel}</h2>
 		<button class="nav-btn" title="Nuit suivante" onclick={() => (appState.planNight = shiftNight(appState.planNight, 1))}>›</button>
@@ -146,6 +164,9 @@
 		{/if}
 		<input type="date" class="form-input text-xs" style="width: 9.5rem" title="Choisir la nuit (date du soir)"
 			value={appState.planNight} onchange={e => e.currentTarget.value && (appState.planNight = e.currentTarget.value)} />
+		{:else}
+			<h2 class="text-lg font-bold text-white">Événements à venir</h2>
+		{/if}
 
 		<select class="form-input text-xs" style="width: 12rem" title="Lieu"
 			value={location?.id ?? ''} onchange={e => appState.setPlanPreference('planLocationId', Number(e.currentTarget.value))}>
@@ -154,6 +175,7 @@
 			{/each}
 		</select>
 
+		{#if appState.planView === 'night'}
 		<div class="flex items-center gap-3 ml-auto text-xs text-surface-300">
 			<select class="form-input text-xs" style="width: 12rem" title="Cibles affichées"
 				value={appState.planList} onchange={e => appState.setPlanPreference('planList', e.currentTarget.value)}>
@@ -172,10 +194,13 @@
 				Masquer les cibles sans créneau
 			</label>
 		</div>
+		{/if}
 	</div>
 
 	{#if !location}
 		<p class="text-sm text-surface-400">Ajoutez un lieu (onglet Observations, fiche d'une observation) pour planifier une nuit.</p>
+	{:else if appState.planView === 'upcoming'}
+		<UpcomingEvents {location} />
 	{:else if plan}
 		<!-- Repères de la nuit -->
 		<div class="text-xs text-surface-300 mb-2 flex flex-wrap gap-x-5 gap-y-1">
@@ -199,6 +224,19 @@
 			</span>
 			<span class="text-surface-500">{utc ? 'heures TU' : 'heures locales'}</span>
 		</div>
+		{#if nightSkyEvents.length}
+			<!-- Événements de la nuit (marqués aussi sur l'axe du temps) -->
+			<div class="text-xs text-surface-300 mb-2 flex flex-wrap gap-x-5 gap-y-1">
+				<span class="text-surface-400">Événements</span>
+				{#each nightSkyEvents as e (e.id)}
+					<span title={e.detail}>
+						{e.icon} <b class="text-white">{e.title}</b>
+						{#if e.type === 'moonFree'}(jusqu'au matin du {shiftNight(e.endNight ?? e.nightDate, 1).split('-').reverse().slice(0, 2).join('/')}){:else}{hm(e.time)}{/if}
+						{#if e.verdict}<span class="text-surface-200">— {e.verdict}</span>{/if}
+					</span>
+				{/each}
+			</div>
+		{/if}
 
 		{#if !plan.hasDark}
 			<p class="text-xs text-amber-200 border border-amber-700/60 rounded px-3 py-2 mb-2">
@@ -253,6 +291,14 @@
 						{#if tick.label}<text x={x(tick.t)} y="75" text-anchor="middle" font-size="10" fill="#a1a1aa">{tick.label}</text>{/if}
 					{/each}
 					<line x1="0" x2={timelineW} y1="58" y2="58" stroke="#3f3f46" />
+					{#each nightSkyEvents.filter(e => e.type !== 'moonFree' && e.time >= plan.t0 && e.time <= plan.t1) as e (e.id)}
+						<g>
+							<title>{e.title} · {hm(e.time)}</title>
+							<line x1={x(e.time)} x2={x(e.time)} y1="0" y2="58" stroke="#f4f4f5" stroke-width="1" stroke-dasharray="1 3" />
+							<rect x={x(e.time) - 8} y="54" width="16" height="12" fill="transparent" />
+							<text x={x(e.time)} y="66" text-anchor="middle" font-size="10" fill="#f4f4f5">▲</text>
+						</g>
+					{/each}
 				</svg>
 				<div style="width: {RIGHT_W}px" class="shrink-0 text-[11px] text-surface-400 pb-[20px]">
 					{#if cloudHours.length}chiffre en gras, encadré : heure dégagée{/if}
@@ -373,6 +419,20 @@
 	.row-focus {
 		background: #1c1c22;
 		box-shadow: inset 4px 0 0 #e4e4e7;
+	}
+	.view-btn {
+		padding: 0.35rem 0.8rem;
+		color: #a1a1aa;
+		background: #1c1c20;
+	}
+	.view-btn:hover {
+		color: white;
+	}
+	/* Vue choisie : coche, gras et fond plus clair */
+	.view-active {
+		color: white;
+		font-weight: 700;
+		background: #3f3f46;
 	}
 	.nav-btn {
 		background: #2a2a2d;

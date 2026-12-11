@@ -16,6 +16,7 @@
 	let planMoonNew = $state(15);
 	let planMoonFull = $state(60);
 	let planTimeZone = $state<'local' | 'utc'>('local');
+	let planEventsMonths = $state(3);
 	let saving = $state(false);
 
 	// --- Sections ---
@@ -102,6 +103,7 @@
 		planMoonNew = settings.planMoonNew;
 		planMoonFull = settings.planMoonFull;
 		planTimeZone = settings.planTimeZone;
+		planEventsMonths = settings.planEventsMonths;
 	}
 
 	// À chaque ouverture (et seulement là : relire les réglages après
@@ -127,7 +129,8 @@
 			images: imagesFolder.trim() !== saved.imagesFolder,
 			weather: Number(weatherMarginHours) !== saved.weatherMarginHours,
 			planning: planTwilight !== saved.planTwilight || planTimeZone !== saved.planTimeZone
-				|| Number(planMoonNew) !== saved.planMoonNew || Number(planMoonFull) !== saved.planMoonFull,
+				|| Number(planMoonNew) !== saved.planMoonNew || Number(planMoonFull) !== saved.planMoonFull
+				|| Number(planEventsMonths) !== saved.planEventsMonths,
 			backup: autoBackupEnabled !== saved.autoBackupEnabled || autoBackupFolder.trim() !== saved.autoBackupFolder
 				|| autoBackupFrequency !== saved.autoBackupFrequency || Number(autoBackupKeep) !== saved.autoBackupKeep,
 			about: false
@@ -259,7 +262,8 @@
 			planTwilight,
 			planMoonNew: Number(planMoonNew),
 			planMoonFull: Number(planMoonFull),
-			planTimeZone
+			planTimeZone,
+			planEventsMonths: Number(planEventsMonths)
 		});
 		saving = false;
 	}
@@ -400,6 +404,15 @@
 						<select id="settings-plan-time" class="form-input" style="width: 16rem" bind:value={planTimeZone}>
 							<option value="local">Heure locale (celle de l'ordinateur)</option>
 							<option value="utc">Temps universel (TU)</option>
+						</select>
+					</div>
+					<div class="flex items-center gap-3">
+						<label for="settings-plan-events" class="text-xs text-white font-bold">Événements à venir</label>
+						<select id="settings-plan-events" class="form-input" style="width: 16rem" bind:value={planEventsMonths}>
+							<option value={1}>Le mois qui vient</option>
+							<option value={3}>Les 3 prochains mois</option>
+							<option value={6}>Les 6 prochains mois</option>
+							<option value={12}>L'année qui vient</option>
 						</select>
 					</div>
 					<div class="flex items-center gap-3 flex-wrap">
