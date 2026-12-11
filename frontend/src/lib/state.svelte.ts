@@ -450,6 +450,8 @@ class AppState {
 	planList = $state<'toObserve' | 'all'>(remembered('planList', 'toObserve'));
 	planSort = $state<'useful' | 'best' | 'name'>(remembered('planSort', 'useful'));
 	planHideEmpty = $state<boolean>(remembered('planHideEmpty', false));
+	// Cible d'où l'on vient (grille des prochaines nuits) : toujours affichée, dépliée et mise en évidence
+	planFocusTargetId = $state<number | null>(null);
 	// Prévisions de nébulosité par lieu et par nuit (clé « lieu|nuit »), et leur état
 	forecasts = $state<Record<string, ForecastReading[]>>({});
 	forecastStatus = $state<Record<string, string>>({});

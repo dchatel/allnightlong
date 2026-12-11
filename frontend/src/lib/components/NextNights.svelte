@@ -69,6 +69,7 @@
 
 	function open(date: string) {
 		appState.planNight = date;
+		appState.planFocusTargetId = target.id;
 		appState.leftTab = 'tonight';
 	}
 </script>
