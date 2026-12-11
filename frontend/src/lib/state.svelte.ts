@@ -620,8 +620,8 @@ class AppState {
 	}
 
 	// Nébulosité prévue pour la nuit (au-delà de 16 jours ou hors ligne : rien)
-	async loadForecast(location: Location, nightDate: string, t0: number, t1: number) {
-		const key = `${location.id}|${nightDate}`;
+	// Clé « lieu|nuit » ; une autre clé pour une plage de plusieurs nuits (grille des prochaines nuits)
+	async loadForecast(location: Location, nightDate: string, t0: number, t1: number, key = `${location.id}|${nightDate}`) {
 		if (this.forecasts[key] || this.forecastStatus[key] === 'loading') return;
 		const stamp = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
 		this.forecastStatus[key] = 'loading';

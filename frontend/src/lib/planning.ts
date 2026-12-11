@@ -69,14 +69,14 @@ function separation(a: { ra: number; dec: number }, b: { ra: number; dec: number
 }
 
 // Nuit du soir nightDate (« AAAA-MM-JJ ») : du coucher au lever du Soleil (16 h → 8 h TU à défaut)
-export function nightFrame(nightDate: string, location: Location) {
+export function nightFrame(nightDate: string, location: Location, stepMs = STEP_MS) {
 	const observer = makeObserver(location.lat, location.lon, location.elevationM);
 	const events = nightEvents(nightDate, observer);
 	const fallback = Date.parse(`${nightDate}T16:00:00Z`);
 	const t0 = events.sunset?.getTime() ?? fallback;
 	const t1 = events.sunrise?.getTime() ?? fallback + 16 * 3_600_000;
 	const times: number[] = [];
-	for (let t = Math.ceil(t0 / STEP_MS) * STEP_MS; t <= t1; t += STEP_MS) times.push(t);
+	for (let t = Math.ceil(t0 / stepMs) * stepMs; t <= t1; t += stepMs) times.push(t);
 	return { observer, events, t0, t1, times };
 }
 
@@ -85,9 +85,11 @@ export function planNight(
 	location: Location,
 	targets: any[],
 	settings: PlanSettings,
-	forecast: ForecastReading[]
+	forecast: ForecastReading[],
+	// Pas plus long pour les vues de plusieurs nuits (15 min : durées à un quart d'heure près)
+	stepMs = STEP_MS
 ) {
-	const { observer, events, t0, t1, times } = nightFrame(nightDate, location);
+	const { observer, events, t0, t1, times } = nightFrame(nightDate, location, stepMs);
 	const darkLimit = settings.planTwilight === 'nautical' ? -12 : -18;
 
 	// Soleil et Lune, une fois par pas pour toutes les cibles
@@ -148,8 +150,8 @@ export function planNight(
 		const segments: Segment[] = [];
 		states.forEach((state, i) => {
 			const last = segments[segments.length - 1];
-			if (last && last.state === state) last.to = sky[i].t + STEP_MS;
-			else segments.push({ from: sky[i].t, to: Math.min(sky[i].t + STEP_MS, t1), state });
+			if (last && last.state === state) last.to = sky[i].t + stepMs;
+			else segments.push({ from: sky[i].t, to: Math.min(sky[i].t + stepMs, t1), state });
 		});
 		if (darkBest !== null) {
 			maxAlt = darkMax;
@@ -158,8 +160,8 @@ export function planNight(
 		plans.push({
 			target,
 			segments,
-			usefulMinutes: (usefulSteps * STEP_MS) / 60_000,
-			clearMinutes: known ? (clearSteps * STEP_MS) / 60_000 : null,
+			usefulMinutes: (usefulSteps * stepMs) / 60_000,
+			clearMinutes: known ? (clearSteps * stepMs) / 60_000 : null,
 			maxAltitude: maxAlt > 0 ? Math.round(maxAlt) : null,
 			bestTime: maxAlt > 0 ? bestTime : null
 		});
@@ -170,8 +172,8 @@ export function planNight(
 	for (const s of sky) {
 		const up = s.moonAlt > 0;
 		const last = moonUp[moonUp.length - 1];
-		if (up && last && last.to >= s.t) last.to = s.t + STEP_MS;
-		else if (up) moonUp.push({ from: s.t, to: s.t + STEP_MS, state: 'useful' });
+		if (up && last && last.to >= s.t) last.to = s.t + stepMs;
+		else if (up) moonUp.push({ from: s.t, to: s.t + stepMs, state: 'useful' });
 	}
 
 	// Hauteur du Soleil à chaque pas, pour la bande de la nuit
