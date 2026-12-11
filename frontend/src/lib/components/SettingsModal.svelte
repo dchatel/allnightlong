@@ -3,6 +3,7 @@
 	import { fade } from 'svelte/transition';
 	import { untrack } from 'svelte';
 	import { ask, open, save as saveDialog } from '@tauri-apps/plugin-dialog';
+	import { getVersion } from '@tauri-apps/api/app';
 
 	let imagesFolder = $state('');
 	let weatherMarginHours = $state(1);
@@ -16,6 +17,53 @@
 	let planMoonFull = $state(60);
 	let planTimeZone = $state<'local' | 'utc'>('local');
 	let saving = $state(false);
+
+	// --- Sections ---
+	type SectionKey = 'display' | 'images' | 'weather' | 'planning' | 'backup' | 'about';
+	const SECTIONS: { key: SectionKey; label: string }[] = [
+		{ key: 'display', label: 'Affichage' },
+		{ key: 'images', label: 'Images' },
+		{ key: 'weather', label: 'Météo' },
+		{ key: 'planning', label: 'Planification' },
+		{ key: 'backup', label: 'Sauvegarde' },
+		{ key: 'about', label: 'À propos' }
+	];
+	const SECTION_STORAGE = 'allnightlong.settingsSection';
+	function rememberedSection(): SectionKey {
+		try {
+			const value = localStorage.getItem(SECTION_STORAGE);
+			return SECTIONS.some(s => s.key === value) ? (value as SectionKey) : 'display';
+		} catch {
+			return 'display';
+		}
+	}
+	// La fenêtre rouvre la dernière section consultée
+	let section = $state<SectionKey>(rememberedSection());
+	function chooseSection(key: SectionKey) {
+		section = key;
+		try { localStorage.setItem(SECTION_STORAGE, key); } catch { /* stockage indisponible */ }
+	}
+	// Flèches haut / bas dans la liste des sections
+	function navKeydown(e: KeyboardEvent) {
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+		e.preventDefault();
+		const i = SECTIONS.findIndex(s => s.key === section);
+		const next = SECTIONS[(i + (e.key === 'ArrowDown' ? 1 : SECTIONS.length - 1)) % SECTIONS.length].key;
+		chooseSection(next);
+		document.getElementById(`settings-tab-${next}`)?.focus();
+	}
+
+	let appVersion = $state('');
+	getVersion().then(v => (appVersion = v)).catch(() => {});
+
+	const CREDITS = [
+		{ name: 'OpenNGC', role: 'catalogue des objets du ciel profond (Mattia Verga)', license: 'CC BY-SA 4.0' },
+		{ name: 'Open-Meteo', role: 'météo passée et prévisions', license: 'CC BY 4.0' },
+		{ name: 'Astronomy Engine', role: 'éphémérides du Soleil et de la Lune (Don Cross)', license: 'MIT' },
+		{ name: 'Aladin Lite', role: 'cartes du ciel et superposition des images (CDS, Strasbourg)', license: 'GPL 3' },
+		{ name: 'Typst', role: 'mise en page des PDF', license: 'Apache 2.0' },
+		{ name: 'Libertinus', role: 'police des PDF', license: 'SIL OFL 1.1' }
+	];
 	let backingUp = $state(false);
 	let backupNowMessage = $state('');
 
@@ -69,6 +117,21 @@
 				if (appState.archiveJob?.status !== 'running') appState.archiveJob = null;
 			});
 		}
+	});
+
+	// Sections dont le formulaire diffère des réglages enregistrés
+	let dirty = $derived.by(() => {
+		const saved = appState.settings;
+		return {
+			display: fontScale !== saved.fontScale,
+			images: imagesFolder.trim() !== saved.imagesFolder,
+			weather: Number(weatherMarginHours) !== saved.weatherMarginHours,
+			planning: planTwilight !== saved.planTwilight || planTimeZone !== saved.planTimeZone
+				|| Number(planMoonNew) !== saved.planMoonNew || Number(planMoonFull) !== saved.planMoonFull,
+			backup: autoBackupEnabled !== saved.autoBackupEnabled || autoBackupFolder.trim() !== saved.autoBackupFolder
+				|| autoBackupFrequency !== saved.autoBackupFrequency || Number(autoBackupKeep) !== saved.autoBackupKeep,
+			about: false
+		} as Record<SectionKey, boolean>;
 	});
 
 	// --- Archive complète (base + images) ---
@@ -219,7 +282,7 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div transition:fade={{ duration: 150 }} onclick={close} class="fixed inset-0 bg-black/70 backdrop-blur-sm z-60 flex items-center justify-center p-8">
-		<div onclick={(e) => e.stopPropagation()} class="bg-[#161619] border border-[#333] rounded-2xl w-full max-w-2xl max-h-full flex flex-col overflow-hidden shadow-2xl">
+		<div onclick={(e) => e.stopPropagation()} class="settings-window bg-[#161619] border border-[#333] rounded-2xl max-h-full flex flex-col overflow-hidden shadow-2xl">
 			<div class="h-14 border-b border-[#333] bg-[#1a1a1d] px-6 flex items-center justify-between shrink-0 select-none">
 				<div class="flex items-center space-x-3">
 					<span class="text-xl">⚙</span>
@@ -231,9 +294,39 @@
 				>✕</button>
 			</div>
 
-			<div class="p-6 flex flex-col gap-6 overflow-y-auto">
-				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
-					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Affichage</span>
+			<div class="flex flex-1 min-h-0">
+				<!-- Sections : le nom seul (et la version sous « À propos ») ; la choisie en gras, barre épaisse et ▸ -->
+				<nav class="w-52 shrink-0 border-r border-[#333] bg-[#1a1a1d] py-2 overflow-y-auto" aria-label="Sections des réglages">
+					<div role="tablist" aria-orientation="vertical" tabindex="-1" onkeydown={navKeydown} class="flex flex-col">
+						{#each SECTIONS as item (item.key)}
+							{@const active = section === item.key}
+							<button
+								role="tab"
+								id="settings-tab-{item.key}"
+								aria-selected={active}
+								aria-controls="settings-panel"
+								tabindex={active ? 0 : -1}
+								onclick={() => chooseSection(item.key)}
+								class="section-tab"
+								class:section-active={active}
+							>
+								<span class="flex items-center gap-2">
+									<span class="w-3 shrink-0">{active ? '▸' : ''}</span>
+									<span class="flex-1">{item.label}</span>
+									{#if dirty[item.key]}<span class="text-[10px] font-normal text-surface-300" title="Changements non enregistrés">● modifié</span>{/if}
+								</span>
+								{#if item.key === 'about' && appVersion}
+									<span class="block pl-5 text-[10px] font-normal text-surface-400">version {appVersion}</span>
+								{/if}
+							</button>
+						{/each}
+					</div>
+				</nav>
+
+				<div id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-{section}" class="flex-1 min-w-0 p-6 overflow-y-auto">
+				{#if section === 'display'}
+				<section class="space-y-4">
+					<h3 class="section-title">Affichage</h3>
 					<span id="settings-font-scale" class="block text-xs text-white font-bold">Taille du texte</span>
 					<div role="radiogroup" aria-labelledby="settings-font-scale" class="grid grid-cols-4 gap-2">
 						{#each FONT_CHOICES as choice (choice.value)}
@@ -256,9 +349,11 @@
 						suite ; il est gardé en cliquant sur « Enregistrer ».
 					</p>
 				</section>
+				{/if}
 
-				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
-					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Images</span>
+				{#if section === 'images'}
+				<section class="space-y-4">
+					<h3 class="section-title">Images</h3>
 					<label for="settings-images-folder" class="block text-xs text-white font-bold">Dossier des images</label>
 					<div class="flex gap-2">
 						<input id="settings-images-folder" type="text" class="form-input flex-1" bind:value={imagesFolder} placeholder="Par exemple E:\Astro" />
@@ -270,9 +365,11 @@
 						(E: devient F:), il suffit de modifier ce réglage pour que toutes les images se retrouvent.
 					</p>
 				</section>
+				{/if}
 
-				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
-					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Météo</span>
+				{#if section === 'weather'}
+				<section class="space-y-4">
+					<h3 class="section-title">Météo</h3>
 					<div class="flex items-center gap-3">
 						<label for="settings-weather-margin" class="text-xs text-white font-bold">Marge autour du créneau</label>
 						<select id="settings-weather-margin" class="form-input" style="width: 6rem" bind:value={weatherMarginHours}>
@@ -286,9 +383,11 @@
 						avant et après. Les valeurs saisies ou corrigées à la main ne sont jamais écrasées.
 					</p>
 				</section>
+				{/if}
 
-				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
-					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Planification</span>
+				{#if section === 'planning'}
+				<section class="space-y-4">
+					<h3 class="section-title">Planification</h3>
 					<div class="flex items-center gap-3">
 						<label for="settings-plan-twilight" class="text-xs text-white font-bold">Nuit utile</label>
 						<select id="settings-plan-twilight" class="form-input" style="width: 16rem" bind:value={planTwilight}>
@@ -319,10 +418,12 @@
 						baissez la valeur de la pleine Lune (30° environ) ; à 0°, la Lune n'est plus prise en compte.
 					</p>
 				</section>
+				{/if}
 
-				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
-					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Sauvegarde</span>
-					<span class="block text-xs text-white font-bold">Sauvegarde automatique <span class="font-normal text-surface-400">(base seule)</span></span>
+				{#if section === 'backup'}
+				<section class="space-y-4">
+					<h3 class="section-title">Sauvegarde</h3>
+					<h4 class="subsection-title">Sauvegarde automatique <span class="font-normal text-surface-400">(base seule)</span></h4>
 					<label class="flex items-center gap-2 text-xs text-white font-bold cursor-pointer select-none">
 						<input type="checkbox" class="w-4 h-4" bind:checked={autoBackupEnabled} />
 						Sauvegarder la base automatiquement
@@ -389,8 +490,8 @@
 						images ne sont pas incluses : la base ne contient que leur emplacement (l’archive complète, ci-dessous, les contient).
 					</p>
 
-					<div class="border-t border-[#333] pt-3 space-y-3">
-						<span class="block text-xs text-white font-bold">Archive complète <span class="font-normal text-surface-400">(base et images)</span></span>
+					<div class="border-t border-[#333] pt-4 space-y-3">
+						<h4 class="subsection-title">Archive complète <span class="font-normal text-surface-400">(base et images)</span></h4>
 						<div class="flex flex-wrap gap-2">
 							<button onclick={exportArchive} disabled={archiveRunning} class="btn-secondary text-xs disabled:opacity-40">Exporter une archive complète…</button>
 							<button onclick={chooseArchiveToRestore} disabled={archiveRunning} class="btn-secondary text-xs disabled:opacity-40">Restaurer une archive…</button>
@@ -445,6 +546,31 @@
 						</p>
 					</div>
 				</section>
+				{/if}
+
+				{#if section === 'about'}
+				<section class="space-y-4">
+					<h3 class="section-title">À propos</h3>
+					<div class="space-y-1 text-xs">
+						<p class="text-white"><strong>All Night Long</strong> {appVersion ? `version ${appVersion}` : ''}</p>
+						<p class="text-surface-300">Carnet d'observation et de planification pour l'astrophotographie.</p>
+					</div>
+					<div class="space-y-1">
+						<span class="block text-xs text-white font-bold">Base de données</span>
+						<p class="text-[11px] text-surface-300 break-all select-text font-mono">{appState.settings.databasePath || '—'}</p>
+						<p class="text-[11px] text-surface-400">Toutes les fiches, observations et réglages. Les images restent à leur place sur le disque.</p>
+					</div>
+					<div class="space-y-1.5">
+						<span class="block text-xs text-white font-bold">Données et outils embarqués</span>
+						<ul class="text-[11px] text-surface-300 space-y-1 leading-relaxed">
+							{#each CREDITS as credit (credit.name)}
+								<li><strong class="text-white">{credit.name}</strong> · {credit.role} <span class="text-surface-500">({credit.license})</span></li>
+							{/each}
+						</ul>
+					</div>
+				</section>
+				{/if}
+				</div>
 			</div>
 
 			<div class="border-t border-[#333] px-6 py-4 flex justify-end gap-2">
@@ -456,6 +582,46 @@
 {/if}
 
 <style>
+	/* 2/3 de la hauteur de la fenêtre de l'app, au format 4:3, sans dépasser 90 % de sa largeur ;
+	   jamais plus petite que l'ancienne taille (56 × 40 rem) tant qu'elle tient dans la fenêtre */
+	.settings-window {
+		height: max(40rem, 66.667vh);
+		width: min(max(56rem, calc(66.667vh * 4 / 3)), 90vw);
+	}
+	/* Explications : lignes d'environ 80 caractères au plus, les champs gardent toute la largeur */
+	#settings-panel p {
+		max-width: 80ch;
+	}
+	.section-tab {
+		text-align: left;
+		padding: 0.55rem 0.9rem 0.55rem calc(0.9rem - 3px);
+		border-left: 3px solid transparent;
+		font-size: 0.8rem;
+		color: #a1a1aa;
+	}
+	.section-tab:hover {
+		color: white;
+		background: #202024;
+	}
+	/* Section choisie : gras, ▸, barre épaisse et fond (pas seulement une couleur) */
+	.section-active {
+		color: white;
+		font-weight: 700;
+		background: #26262b;
+		border-left-color: white;
+	}
+	.section-title {
+		font-size: 0.95rem;
+		font-weight: 700;
+		color: white;
+		padding-bottom: 0.5rem;
+		border-bottom: 1px solid #333;
+	}
+	.subsection-title {
+		font-size: 0.8rem;
+		font-weight: 700;
+		color: white;
+	}
 	/* Le choix actif se lit sans la couleur : fond plein, bord épais, coche et texte en gras */
 	.font-choice {
 		display: flex;
