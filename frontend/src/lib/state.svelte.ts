@@ -30,6 +30,7 @@ export type Settings = {
 	// Lecture seule, remplis par le backend
 	autoBackupLast?: string;
 	autoBackupError?: string;
+	databasePath?: string;
 };
 export type AutoBackupResult = { status: 'done' | 'skipped' | 'error'; detail?: string; path?: string };
 

@@ -225,6 +225,8 @@ class SettingsSchema(BaseModel):
     # En lecture seule : date de la dernière sauvegarde réussie, et dernière erreur
     autoBackupLast: str = ""
     autoBackupError: str = ""
+    # En lecture seule : emplacement de la base (section « À propos »)
+    databasePath: str = ""
 
 class AutoBackupRequest(BaseModel):
     # "startup" et "closing" : selon les réglages ; "now" : tout de suite, avec le dossier donné
@@ -435,6 +437,7 @@ def settings_from_db(conn) -> "SettingsSchema":
         planTimeZone="utc" if read_setting(conn, "plan_time_zone", "local") == "utc" else "local",
         autoBackupLast=read_setting(conn, "auto_backup_last"),
         autoBackupError=read_setting(conn, "auto_backup_error"),
+        databasePath=str(DB_PATH),
     )
 
 def font_scale(conn) -> int:
