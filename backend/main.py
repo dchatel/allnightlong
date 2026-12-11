@@ -220,6 +220,8 @@ class SettingsSchema(BaseModel):
     planTwilight: str = "astro"   # "astro" ou "nautical"
     planMoonNew: int = 15
     planMoonFull: int = 60
+    # Heures affichées par la planification : heure locale de l'ordinateur ou TU
+    planTimeZone: str = "local"   # "local" ou "utc"
     # En lecture seule : date de la dernière sauvegarde réussie, et dernière erreur
     autoBackupLast: str = ""
     autoBackupError: str = ""
@@ -430,6 +432,7 @@ def settings_from_db(conn) -> "SettingsSchema":
         planTwilight="nautical" if read_setting(conn, "plan_twilight", "astro") == "nautical" else "astro",
         planMoonNew=int_setting(conn, "plan_moon_new", 15),
         planMoonFull=int_setting(conn, "plan_moon_full", 60),
+        planTimeZone="utc" if read_setting(conn, "plan_time_zone", "local") == "utc" else "local",
         autoBackupLast=read_setting(conn, "auto_backup_last"),
         autoBackupError=read_setting(conn, "auto_backup_error"),
     )
@@ -1125,6 +1128,8 @@ def save_settings(settings: SettingsSchema):
         raise HTTPException(status_code=422, detail="La marge météo doit être comprise entre 0 et 6 heures.")
     if settings.planTwilight not in ("astro", "nautical"):
         raise HTTPException(status_code=422, detail="Début de nuit inconnu.")
+    if settings.planTimeZone not in ("local", "utc"):
+        raise HTTPException(status_code=422, detail="Fuseau horaire de la planification inconnu.")
     if not (0 <= settings.planMoonNew <= 90 and 0 <= settings.planMoonFull <= 120):
         raise HTTPException(status_code=422, detail="Distance à la Lune hors limites (0 à 90° à la nouvelle Lune, 0 à 120° à la pleine Lune).")
     if settings.fontScale not in FONT_SCALES:
@@ -1146,6 +1151,7 @@ def save_settings(settings: SettingsSchema):
     write_setting(cursor, "plan_twilight", settings.planTwilight)
     write_setting(cursor, "plan_moon_new", str(settings.planMoonNew))
     write_setting(cursor, "plan_moon_full", str(settings.planMoonFull))
+    write_setting(cursor, "plan_time_zone", settings.planTimeZone)
     write_setting(cursor, "auto_backup_enabled", "1" if settings.autoBackupEnabled else "0")
     write_setting(cursor, "auto_backup_folder", backup_folder)
     write_setting(cursor, "auto_backup_frequency", settings.autoBackupFrequency)

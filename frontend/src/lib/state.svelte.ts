@@ -26,6 +26,7 @@ export type Settings = {
 	planTwilight: 'astro' | 'nautical';
 	planMoonNew: number;
 	planMoonFull: number;
+	planTimeZone: 'local' | 'utc';
 	// Lecture seule, remplis par le backend
 	autoBackupLast?: string;
 	autoBackupError?: string;
@@ -493,7 +494,8 @@ class AppState {
 		autoBackupKeep: 10,
 		planTwilight: 'astro',
 		planMoonNew: 15,
-		planMoonFull: 60
+		planMoonFull: 60,
+		planTimeZone: 'local'
 	});
 	private closing = false;
 
