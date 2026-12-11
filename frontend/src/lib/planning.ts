@@ -187,9 +187,21 @@ export function planNight(
 
 // Heure locale (« 21:05 ») : la planification se lit à l'heure de la montre
 const localFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const utcFormat = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
 export function localTime(t: number | Date | null | undefined) {
+	return planTime(t, false);
+}
+
+// Heure de la planification : locale ou TU, selon le réglage
+export function planTime(t: number | Date | null | undefined, utc: boolean) {
 	if (t == null) return '';
-	return localFormat.format(typeof t === 'number' ? new Date(t) : t);
+	return (utc ? utcFormat : localFormat).format(typeof t === 'number' ? new Date(t) : t);
+}
+
+// Heure ronde (0 à 23) d'un instant, en heure locale ou en TU
+export function planHour(t: number, utc: boolean) {
+	const d = new Date(t);
+	return utc ? d.getUTCHours() : d.getHours();
 }
 
 // « 3 h 05 », « 45 min »

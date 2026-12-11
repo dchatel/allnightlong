@@ -1,4 +1,11 @@
+<script lang="ts" module>
+	// Marges du tracé : une vue placée à côté s'aligne sur l'axe du temps (Cette nuit)
+	export const CHART_LEFT = 44;
+	export const CHART_RIGHT = 16;
+</script>
+
 <script lang="ts">
+	import { planHour, planTime } from '$lib/planning';
 	import { moonAltitude, moonIllumination, sunAltitude, targetHorizontal, type Observer } from '$lib/astro';
 	import { horizonAt, type Horizon } from '$lib/state.svelte';
 
@@ -13,6 +20,7 @@
 		windowEnd = null,
 		horizon = null,
 		minAltitude = null,
+		utc = true,
 		hoverTime = $bindable(null)
 	}: {
 		targets: { name: string; coords: { ra: number; dec: number } }[];
@@ -24,12 +32,14 @@
 		// Horizon du lieu : obstacles dans la direction de la cible, et hauteur minimale d'observation
 		horizon?: Horizon | null;
 		minAltitude?: number | null;
+		// Heures en TU (observations) ou en heure locale (planification, selon le réglage)
+		utc?: boolean;
 		hoverTime?: number | null;
 	} = $props();
 
 	// Mêmes marges que WeatherChart
-	const LEFT = 44;
-	const RIGHT = 16;
+	const LEFT = CHART_LEFT;
+	const RIGHT = CHART_RIGHT;
 	const HEADER_H = 22;
 	const PLOT_H = 130;
 	const PAD_B = 8;
@@ -166,11 +176,11 @@
 		const step = [1, 2, 3, 4, 6].find(s => (plotW / hours) * s >= 46) ?? 6;
 		const list: number[] = [];
 		for (let t = Math.ceil(t0 / 3_600_000) * 3_600_000; t <= t1; t += 3_600_000) {
-			if (new Date(t).getUTCHours() % step === 0) list.push(t);
+			if (planHour(t, utc) % step === 0) list.push(t);
 		}
 		return list;
 	});
-	const hm = (t: number) => new Date(t).toISOString().slice(11, 16);
+	const hm = (t: number) => planTime(t, utc);
 
 	function onMove(e: MouseEvent) {
 		const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
@@ -246,7 +256,7 @@
 
 	{#if hovered}
 		<div class="tooltip" style="left: {Math.min(x(hovered.t) + 12, width - 200)}px; top: 26px">
-			<div class="font-bold text-white mb-1">{hm(hovered.t)} TU</div>
+			<div class="font-bold text-white mb-1">{hm(hovered.t)}{utc ? ' TU' : ''}</div>
 			{#each groups as g, i (g.names.join())}
 				<div class="flex items-center gap-2">
 					<span class="w-2.5 h-0.5 rounded" style="background: {g.color}"></span>

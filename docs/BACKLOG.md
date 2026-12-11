@@ -78,7 +78,7 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 - [x] Créneau utile par cible et par nuit : au-dessus de l'horizon réel du lieu, en nuit astronomique, assez loin de la Lune, croisé avec la météo prévue (`AltitudeChart`, `WeatherChart`, `HorizonView`). Onglet « Cette nuit » (lot 25) : liste ☆ « À observer », nuit astronomique ou nautique, distance à la Lune selon l'illumination, nébulosité Open-Meteo à 16 jours, heures locales.
 - [x] Les prochaines nuits d'une cible : grille de 14 nuits sur sa fiche (durée utile, Lune, nébulosité prévue) pour répondre à « quand viser M 31 ? ». Lot 27 : sans créneau, la raison principale (« Lune », « crépuscule »…) ; la meilleure nuit marquée ★ et encadrée ; un clic ouvre la nuit dans « Cette nuit ».
-- [ ] Graphique de hauteur déplié dans « Cette nuit » : passer en heures locales et l'aligner sur l'axe des créneaux (il est en TU, comme dans les observations).
+- [x] Graphique de hauteur déplié dans « Cette nuit » : passer en heures locales et l'aligner sur l'axe des créneaux (il est en TU, comme dans les observations). Lot 28 : aligné au pixel sur l'axe des créneaux ; réglage « Heures affichées » (heure locale ou TU) pour toute la planification, graphique compris.
 - [ ] Événements à venir : pluies d'étoiles filantes, conjonctions, nouvelle Lune, croisés avec les prévisions météo.
 
 ## Statistiques

@@ -14,6 +14,7 @@
 	let planTwilight = $state<'astro' | 'nautical'>('astro');
 	let planMoonNew = $state(15);
 	let planMoonFull = $state(60);
+	let planTimeZone = $state<'local' | 'utc'>('local');
 	let saving = $state(false);
 	let backingUp = $state(false);
 	let backupNowMessage = $state('');
@@ -52,6 +53,7 @@
 		planTwilight = settings.planTwilight;
 		planMoonNew = settings.planMoonNew;
 		planMoonFull = settings.planMoonFull;
+		planTimeZone = settings.planTimeZone;
 	}
 
 	// À chaque ouverture (et seulement là : relire les réglages après
@@ -193,7 +195,8 @@
 			autoBackupKeep: Number(autoBackupKeep),
 			planTwilight,
 			planMoonNew: Number(planMoonNew),
-			planMoonFull: Number(planMoonFull)
+			planMoonFull: Number(planMoonFull),
+			planTimeZone
 		});
 		saving = false;
 	}
@@ -291,6 +294,13 @@
 						<select id="settings-plan-twilight" class="form-input" style="width: 16rem" bind:value={planTwilight}>
 							<option value="astro">Nuit astronomique (Soleil sous −18°)</option>
 							<option value="nautical">Dès la nuit nautique (Soleil sous −12°)</option>
+						</select>
+					</div>
+					<div class="flex items-center gap-3">
+						<label for="settings-plan-time" class="text-xs text-white font-bold">Heures affichées</label>
+						<select id="settings-plan-time" class="form-input" style="width: 16rem" bind:value={planTimeZone}>
+							<option value="local">Heure locale (celle de l'ordinateur)</option>
+							<option value="utc">Temps universel (TU)</option>
 						</select>
 					</div>
 					<div class="flex items-center gap-3 flex-wrap">

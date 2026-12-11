@@ -2,10 +2,10 @@
 	import { appState } from '$lib/state.svelte';
 	import { targetCoords } from '$lib/astro';
 	import {
-		currentNightDate, isClear, localTime, minutesText, nightFrame, planNight, shiftNight, SLOT_REASONS,
+		currentNightDate, isClear, planHour, planTime, minutesText, nightFrame, planNight, shiftNight, SLOT_REASONS,
 		type Segment, type TargetPlan
 	} from '$lib/planning';
-	import AltitudeChart from './AltitudeChart.svelte';
+	import AltitudeChart, { CHART_LEFT, CHART_RIGHT } from './AltitudeChart.svelte';
 	import { tick } from 'svelte';
 
 	// Onglet « Cette nuit » : pour chaque cible, quand elle est utilisable cette nuit et, sinon, pourquoi.
@@ -61,14 +61,19 @@
 
 	const x = (t: number) => (plan && plan.t1 > plan.t0 ? ((t - plan.t0) / (plan.t1 - plan.t0)) * timelineW : 0);
 
-	// Graduations à chaque heure ronde (heure locale), libellées une heure sur deux
+	// Heures locales ou TU, selon le réglage de la planification
+	let utc = $derived(appState.settings.planTimeZone === 'utc');
+	const hm = (t: number | Date | null | undefined) => planTime(t, utc);
+
+	// Graduations à chaque heure ronde, libellées une heure sur deux
 	let ticks = $derived.by(() => {
 		if (!plan) return [];
 		const list: { t: number; label: string }[] = [];
 		const first = new Date(plan.t0);
-		first.setMinutes(0, 0, 0);
+		if (utc) first.setUTCMinutes(0, 0, 0);
+		else first.setMinutes(0, 0, 0);
 		for (let t = first.getTime() + 3_600_000; t < plan.t1; t += 3_600_000) {
-			const hour = new Date(t).getHours();
+			const hour = planHour(t, utc);
 			list.push({ t, label: hour % 2 === 0 ? `${String(hour).padStart(2, '0')} h` : '' });
 		}
 		return list;
@@ -119,7 +124,7 @@
 	let isTonight = $derived(appState.planNight === currentNightDate());
 
 	function segmentTitle(segment: Segment) {
-		return `${localTime(segment.from)} → ${localTime(segment.to)} · ${SLOT_REASONS[segment.state]}`;
+		return `${hm(segment.from)} → ${hm(segment.to)} · ${SLOT_REASONS[segment.state]}`;
 	}
 
 	// Raison écrite sur un créneau hachuré, quand il est assez large pour la porter
@@ -174,25 +179,25 @@
 	{:else if plan}
 		<!-- Repères de la nuit -->
 		<div class="text-xs text-surface-300 mb-2 flex flex-wrap gap-x-5 gap-y-1">
-			<span>Coucher du Soleil <b class="text-white">{localTime(plan.events.sunset)}</b></span>
+			<span>Coucher du Soleil <b class="text-white">{hm(plan.events.sunset)}</b></span>
 			<span>
 				{appState.settings.planTwilight === 'nautical' ? 'Nuit nautique' : 'Nuit astronomique'}
 				<b class="text-white">
-					{localTime(appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDusk : plan.events.astroDusk) || '—'}
-					→ {localTime(appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDawn : plan.events.astroDawn) || '—'}
+					{hm(appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDusk : plan.events.astroDusk) || '—'}
+					→ {hm(appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDawn : plan.events.astroDawn) || '—'}
 				</b>
 			</span>
-			<span>Lever du Soleil <b class="text-white">{localTime(plan.events.sunrise)}</b></span>
+			<span>Lever du Soleil <b class="text-white">{hm(plan.events.sunrise)}</b></span>
 			<span>
 				Lune <b class="text-white">{Math.round(plan.illumination)} %</b>
 				{#if plan.moonUp.length}
-					· levée {plan.moonUp.map(s => `${localTime(s.from)} → ${localTime(s.to)}`).join(', ')}
+					· levée {plan.moonUp.map(s => `${hm(s.from)} → ${hm(s.to)}`).join(', ')}
 					· distance exigée <b class="text-white">{Math.round(plan.moonLimit)}°</b>
 				{:else}
 					· couchée toute la nuit
 				{/if}
 			</span>
-			<span class="text-surface-500">heures locales</span>
+			<span class="text-surface-500">{utc ? 'heures TU' : 'heures locales'}</span>
 		</div>
 
 		{#if !plan.hasDark}
@@ -225,7 +230,7 @@
 					{/if}
 					{#each plan.moonUp as moon, i (i)}
 						<rect x={x(moon.from)} y="19.5" width={Math.max(0, x(moon.to) - x(moon.from))} height="11" fill="none" stroke="#a1a1aa" stroke-dasharray="3 2">
-							<title>Lune levée {localTime(moon.from)} → {localTime(moon.to)}</title>
+							<title>Lune levée {hm(moon.from)} → {hm(moon.to)}</title>
 						</rect>
 					{/each}
 					{#each cloudHours as hour (hour.t)}
@@ -233,7 +238,7 @@
 						{#if hour.cover != null && hx > -10 && hx < timelineW + 10}
 							<rect x={hx - 9} y="36" width="18" height="16" rx="2" fill="#d4d4d8" fill-opacity={0.08 + (hour.cover / 100) * 0.55}
 								stroke={hour.clear ? '#e4e4e7' : 'none'} stroke-width="1">
-								<title>{localTime(hour.t)} · nuages bas/moyens {hour.cover} %, hauts {hour.high ?? '?'} %{hour.clear ? ' · dégagé' : ''}</title>
+								<title>{hm(hour.t)} · nuages bas/moyens {hour.cover} %, hauts {hour.high ?? '?'} %{hour.clear ? ' · dégagé' : ''}</title>
 							</rect>
 							<text x={hx} y="48" text-anchor="middle" font-size="10" fill={hour.cover > 45 ? '#121214' : '#e4e4e7'} font-weight={hour.clear ? 700 : 400}>{hour.cover}</text>
 						{/if}
@@ -315,17 +320,17 @@
 									<div class="text-surface-400">aucun créneau utile</div>
 								{/if}
 								<div class="text-[11px] text-surface-400">
-									{#if row.maxAltitude != null}au plus haut {row.maxAltitude}° à {localTime(row.bestTime)}{:else}ne se lève pas{/if}
+									{#if row.maxAltitude != null}au plus haut {row.maxAltitude}° à {hm(row.bestTime)}{:else}ne se lève pas{/if}
 								</div>
 							</div>
 						</div>
 						{#if expanded === row.target.id && frame}
 							{@const coords = targetCoords(row.target)}
 							{#if coords}
-								<div class="pb-3" style="padding-left: {LABEL_W + 12}px; padding-right: {RIGHT_W + 12}px">
+								<!-- Tracé calé sur l'axe des créneaux : ses marges débordent sur les colonnes voisines -->
+								<div class="pb-3" style="margin-left: {LABEL_W + 12 - CHART_LEFT}px; width: {timelineW + CHART_LEFT + CHART_RIGHT}px">
 									<AltitudeChart targets={[{ name: row.target.name, coords }]} observer={frame.observer} t0={plan.t0} t1={plan.t1}
-										horizon={location.horizon} minAltitude={location.minAltitude} />
-									<p class="text-[11px] text-surface-500 mt-1">Graphique en heures TU, comme dans les observations.</p>
+										horizon={location.horizon} minAltitude={location.minAltitude} {utc} />
 								</div>
 							{/if}
 						{/if}
