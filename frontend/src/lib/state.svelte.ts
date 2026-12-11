@@ -450,6 +450,8 @@ class AppState {
 	planList = $state<'toObserve' | 'all'>(remembered('planList', 'toObserve'));
 	planSort = $state<'useful' | 'best' | 'name'>(remembered('planSort', 'useful'));
 	planHideEmpty = $state<boolean>(remembered('planHideEmpty', false));
+	// Cible d'où l'on vient (grille des prochaines nuits) : toujours affichée, dépliée et mise en évidence
+	planFocusTargetId = $state<number | null>(null);
 	// Prévisions de nébulosité par lieu et par nuit (clé « lieu|nuit »), et leur état
 	forecasts = $state<Record<string, ForecastReading[]>>({});
 	forecastStatus = $state<Record<string, string>>({});
@@ -620,8 +622,8 @@ class AppState {
 	}
 
 	// Nébulosité prévue pour la nuit (au-delà de 16 jours ou hors ligne : rien)
-	async loadForecast(location: Location, nightDate: string, t0: number, t1: number) {
-		const key = `${location.id}|${nightDate}`;
+	// Clé « lieu|nuit » ; une autre clé pour une plage de plusieurs nuits (grille des prochaines nuits)
+	async loadForecast(location: Location, nightDate: string, t0: number, t1: number, key = `${location.id}|${nightDate}`) {
 		if (this.forecasts[key] || this.forecastStatus[key] === 'loading') return;
 		const stamp = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
 		this.forecastStatus[key] = 'loading';

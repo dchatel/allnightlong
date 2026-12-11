@@ -12,6 +12,7 @@
 	import CsvModal from '$lib/components/CsvModal.svelte';
 	import ShareModal from '$lib/components/ShareModal.svelte';
 	import LocationModal from '$lib/components/LocationModal.svelte';
+	import NextNights from '$lib/components/NextNights.svelte';
 	import TonightView from '$lib/components/TonightView.svelte';
 	import ObservationBoard from '$lib/components/ObservationBoard.svelte';
 	import TargetSheetModal from '$lib/components/TargetSheetModal.svelte';
@@ -40,6 +41,11 @@
 			
 			<!-- Fiche d'identité fixe -->
 			<TargetCard />
+
+			<!-- Les 14 prochaines nuits de la cible (pas pendant sa modification) -->
+			{#if !appState.isEditingTarget}
+				<NextNights target={appState.activeTarget} />
+			{/if}
 
 			<!-- Historique des observations (toujours visible, la modal se place par-dessus) -->
 			<div

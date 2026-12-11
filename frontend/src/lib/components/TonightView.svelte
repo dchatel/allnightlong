@@ -6,6 +6,7 @@
 		type Segment, type TargetPlan
 	} from '$lib/planning';
 	import AltitudeChart from './AltitudeChart.svelte';
+	import { tick } from 'svelte';
 
 	// Onglet « Cette nuit » : pour chaque cible, quand elle est utilisable cette nuit et, sinon, pourquoi.
 	// Heures locales : on prépare sa soirée à l'heure de la montre.
@@ -23,7 +24,9 @@
 	let flagged = $derived(appState.targets.filter(t => t.toObserve));
 	// Liste « À observer » par défaut ; toutes les cibles tant qu'aucune n'est cochée
 	let useAll = $derived(appState.planList === 'all' || flagged.length === 0);
-	let candidates = $derived(useAll ? appState.targets : flagged);
+	let focused = $derived(appState.targets.find(t => t.id === appState.planFocusTargetId) ?? null);
+	// La cible d'où l'on vient est affichée même hors de la liste ☆
+	let candidates = $derived(useAll || !focused || focused.toObserve ? (useAll ? appState.targets : flagged) : [...flagged, focused]);
 	let withoutCoords = $derived(candidates.filter(t => !targetCoords(t)).length);
 
 	let frame = $derived(location ? nightFrame(appState.planNight, location) : null);
@@ -35,12 +38,21 @@
 		if (location && frame) appState.loadForecast(location, appState.planNight, frame.t0, frame.t1);
 	});
 
+	// Arrivée depuis la grille d'une cible : sa ligne est dépliée et amenée à l'écran
+	let rowElements: Record<number, HTMLElement> = {};
+	$effect(() => {
+		const id = appState.planFocusTargetId;
+		if (id == null) return;
+		expanded = id;
+		tick().then(() => rowElements[id]?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+	});
+
 	let plan = $derived(location ? planNight(appState.planNight, location, candidates, appState.settings, forecast) : null);
 
 	let rows = $derived.by(() => {
 		if (!plan) return [] as TargetPlan[];
 		let list = plan.plans.slice();
-		if (appState.planHideEmpty) list = list.filter(p => p.usefulMinutes > 0);
+		if (appState.planHideEmpty) list = list.filter(p => p.usefulMinutes > 0 || p.target.id === appState.planFocusTargetId);
 		if (appState.planSort === 'useful') list.sort((a, b) => b.usefulMinutes - a.usefulMinutes || a.target.name.localeCompare(b.target.name));
 		else if (appState.planSort === 'best') list.sort((a, b) => (a.bestTime ?? Infinity) - (b.bestTime ?? Infinity));
 		else list.sort((a, b) => a.target.name.localeCompare(b.target.name, 'fr', { numeric: true }));
@@ -246,7 +258,7 @@
 			<div class="divide-y divide-[#2a2a2d]/60 mt-1">
 				{#each rows as row (row.target.id)}
 					{@const totals = appState.targetTotals(row.target.id)}
-					<div>
+					<div bind:this={rowElements[row.target.id]} class:row-focus={row.target.id === appState.planFocusTargetId}>
 						<div class="flex items-center gap-3 py-2 hover:bg-[#1a1a1d] cursor-pointer" role="button" tabindex="0"
 							onclick={() => (expanded = expanded === row.target.id ? null : row.target.id)}
 							onkeydown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), (expanded = expanded === row.target.id ? null : row.target.id))}>
@@ -256,7 +268,9 @@
 									aria-pressed={!!row.target.toObserve}
 									onclick={e => (e.stopPropagation(), appState.toggleToObserve(row.target))}>{row.target.toObserve ? '★' : '☆'}</button>
 								<div class="min-w-0">
-									<div class="text-sm font-bold text-white truncate">{row.target.name}</div>
+									<div class="text-sm font-bold text-white truncate">
+										{row.target.name}{#if row.target.id === appState.planFocusTargetId}<span class="ml-1.5 text-[10px] font-normal text-surface-300">◀ depuis sa fiche</span>{/if}
+									</div>
 									<div class="text-[11px] text-surface-400 truncate">
 										{totals.minutes > 0 ? `déjà ${minutesText(totals.minutes)} · ${totals.nights} nuit${totals.nights > 1 ? 's' : ''}` : 'jamais observée'}
 									</div>
@@ -349,6 +363,11 @@
 	svg text {
 		pointer-events: none;
 		user-select: none;
+	}
+	/* Cible d'où l'on vient : bord épais et fond plus clair (pas seulement une teinte) */
+	.row-focus {
+		background: #1c1c22;
+		box-shadow: inset 4px 0 0 #e4e4e7;
 	}
 	.nav-btn {
 		background: #2a2a2d;

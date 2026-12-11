@@ -30,7 +30,11 @@
 	<div class="grid grid-cols-3 border-b border-[#2a2a2d] text-[11px] font-bold uppercase tracking-wider">
 		{#each [{ key: 'targets', label: 'Cibles' }, { key: 'observations', label: 'Observations' }, { key: 'tonight', label: 'Cette nuit' }] as tab (tab.key)}
 			<button
-				onclick={() => (appState.leftTab = tab.key as 'targets' | 'observations' | 'tonight')}
+				onclick={() => {
+					appState.leftTab = tab.key as 'targets' | 'observations' | 'tonight';
+					// Ouvert depuis l'onglet : plus de cible mise en évidence
+					appState.planFocusTargetId = null;
+				}}
 				disabled={appState.isEditingTarget}
 				class="py-3 transition-colors border-b-2 disabled:opacity-30 disabled:cursor-not-allowed"
 				class:tab-active={appState.leftTab === tab.key}
