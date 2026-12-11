@@ -222,6 +222,8 @@ class SettingsSchema(BaseModel):
     planMoonFull: int = 60
     # Heures affichées par la planification : heure locale de l'ordinateur ou TU
     planTimeZone: str = "local"   # "local" ou "utc"
+    # Horizon de la vue « À venir » (événements), en mois
+    planEventsMonths: int = 3
     # En lecture seule : date de la dernière sauvegarde réussie, et dernière erreur
     autoBackupLast: str = ""
     autoBackupError: str = ""
@@ -416,6 +418,7 @@ def images_folder(conn) -> str:
     return read_setting(conn, "images_folder")
 
 FONT_SCALES = (90, 100, 115, 130)
+PLAN_EVENTS_MONTHS = (1, 3, 6, 12)
 
 def settings_from_db(conn) -> "SettingsSchema":
     frequency = read_setting(conn, "auto_backup_frequency", "daily")
@@ -435,6 +438,7 @@ def settings_from_db(conn) -> "SettingsSchema":
         planMoonNew=int_setting(conn, "plan_moon_new", 15),
         planMoonFull=int_setting(conn, "plan_moon_full", 60),
         planTimeZone="utc" if read_setting(conn, "plan_time_zone", "local") == "utc" else "local",
+        planEventsMonths=months if (months := int_setting(conn, "plan_events_months", 3)) in PLAN_EVENTS_MONTHS else 3,
         autoBackupLast=read_setting(conn, "auto_backup_last"),
         autoBackupError=read_setting(conn, "auto_backup_error"),
         databasePath=str(DB_PATH),
@@ -1131,6 +1135,8 @@ def save_settings(settings: SettingsSchema):
         raise HTTPException(status_code=422, detail="La marge météo doit être comprise entre 0 et 6 heures.")
     if settings.planTwilight not in ("astro", "nautical"):
         raise HTTPException(status_code=422, detail="Début de nuit inconnu.")
+    if settings.planEventsMonths not in PLAN_EVENTS_MONTHS:
+        raise HTTPException(status_code=422, detail="Horizon des événements inconnu.")
     if settings.planTimeZone not in ("local", "utc"):
         raise HTTPException(status_code=422, detail="Fuseau horaire de la planification inconnu.")
     if not (0 <= settings.planMoonNew <= 90 and 0 <= settings.planMoonFull <= 120):
@@ -1155,6 +1161,7 @@ def save_settings(settings: SettingsSchema):
     write_setting(cursor, "plan_moon_new", str(settings.planMoonNew))
     write_setting(cursor, "plan_moon_full", str(settings.planMoonFull))
     write_setting(cursor, "plan_time_zone", settings.planTimeZone)
+    write_setting(cursor, "plan_events_months", str(settings.planEventsMonths))
     write_setting(cursor, "auto_backup_enabled", "1" if settings.autoBackupEnabled else "0")
     write_setting(cursor, "auto_backup_folder", backup_folder)
     write_setting(cursor, "auto_backup_frequency", settings.autoBackupFrequency)
@@ -1389,6 +1396,8 @@ def get_forecast(lat: float, lon: float, start: str, end: str):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     if last < now - timedelta(days=1) or first > now + timedelta(days=16):
         return []
+    # Open-Meteo prévoit jusqu'à la fin du 16e jour (aujourd'hui compris) : au-delà, la requête échoue
+    last = min(last, now.replace(hour=23, minute=0, second=0, microsecond=0) + timedelta(days=15))
     key = (round(lat, 3), round(lon, 3), start, end)
     cached = FORECAST_CACHE.get(key)
     if cached and time.time() - cached[0] < FORECAST_TTL_S:

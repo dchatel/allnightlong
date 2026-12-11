@@ -20,6 +20,13 @@ Idées et améliorations notées pour plus tard, pas encore planifiées dans un 
 - [x] Sauvegarde automatique de la base vers un dossier choisi (OneDrive ou autre), en plus de l'export manuel. Activable / désactivable et configurable dans les paramètres.
 - [x] Refonte de la fenêtre des paramètres : aujourd'hui toutes les sections s'enchaînent verticalement (chacune bien rendue, mais l'ensemble devient un peu long). À la place, la liste des sections à gauche ; la section choisie affiche seule ses options à droite. Section choisie signalée autrement que par la couleur (gras, marque, bordure). Lot 29 : sections Affichage, Images, Météo, Planification, Sauvegarde (automatique et archive en deux sous-sections), À propos (version, emplacement de la base, crédits) ; noms seuls à gauche (version sous « À propos »), « ● modifié » sur une section non enregistrée, un seul « Enregistrer », dernière section retenue, flèches haut / bas.
 
+## Apparence (look and feel)
+
+Groupe de lots, une fois les fonctions stabilisées.
+
+- [ ] Contrôles natifs dessinés dans le style de l'app (cases à cocher, boutons radio, listes déroulantes, curseurs), état lisible sans la couleur (coche, bord épais).
+- [ ] Animations sobres (~150 ms) : survol des lignes et cartes, ouverture des fenêtres (fondu, léger zoom), dépliement d'une ligne de « Cette nuit », passage d'un onglet à l'autre. Respecter `prefers-reduced-motion` (réglage Windows « Afficher les animations »). Pas d'animation longue ou décorative.
+
 ## Ciel et astrométrie
 
 - [x] Lire le calage (WCS : `CRVAL`, `CRPIX`, `CD`…) des FITS empilés du Seestar (ils le contiennent : TAN + SIP) : centre, échelle, champ et orientation de chaque image. « Caler depuis un FITS… » dans l'éditeur d'image, pour une image de même cadrage (seulement redimensionnée) ; l'aperçu du Seestar est calé d'office. Limite : une image en miroir ou tournée sans changer de dimensions n'est pas détectée (il faudrait regarder les étoiles).
@@ -79,7 +86,8 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 - [x] Créneau utile par cible et par nuit : au-dessus de l'horizon réel du lieu, en nuit astronomique, assez loin de la Lune, croisé avec la météo prévue (`AltitudeChart`, `WeatherChart`, `HorizonView`). Onglet « Cette nuit » (lot 25) : liste ☆ « À observer », nuit astronomique ou nautique, distance à la Lune selon l'illumination, nébulosité Open-Meteo à 16 jours, heures locales.
 - [x] Les prochaines nuits d'une cible : grille de 14 nuits sur sa fiche (durée utile, Lune, nébulosité prévue) pour répondre à « quand viser M 31 ? ». Lot 27 : sans créneau, la raison principale (« Lune », « crépuscule »…) ; la meilleure nuit marquée ★ et encadrée ; un clic ouvre la nuit dans « Cette nuit ».
 - [x] Graphique de hauteur déplié dans « Cette nuit » : passer en heures locales et l'aligner sur l'axe des créneaux (il est en TU, comme dans les observations). Lot 28 : aligné au pixel sur l'axe des créneaux ; réglage « Heures affichées » (heure locale ou TU) pour toute la planification, graphique compris.
-- [ ] Événements à venir : pluies d'étoiles filantes, conjonctions, nouvelle Lune, croisés avec les prévisions météo.
+- [x] Événements à venir : pluies d'étoiles filantes, conjonctions, nouvelle Lune, croisés avec les prévisions météo. Lot 30 : vue « À venir » de l'onglet Cette nuit, en calendrier (une case par nuit, périodes sans Lune en bandes hachurées, détail au survol) ou en liste par semaine (phases et périodes sans Lune, dix grands essaims avec le taux attendu, rapprochements Lune–planète < 5°, planète–planète < 3°, Lune près des Pléiades, de la Ruche, d'Aldébaran, de Régulus, de l'Épi et d'Antarès, au meilleur moment visible au-dessus de l'horizon du lieu ; oppositions de Mars, Jupiter et Saturne, plus grandes élongations de Mercure et Vénus ; éclipses visibles du lieu), ciel prévu sur 16 jours, types masquables, horizon de 1 à 12 mois dans les réglages ; un clic ouvre la nuit, dont les événements s'affichent sous les repères et sur l'axe du temps.
+- [ ] Prévenir quand la Lune passe près d'une cible ☆ à observer (plus tard).
 
 ## Statistiques
 
