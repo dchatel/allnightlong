@@ -282,7 +282,7 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div transition:fade={{ duration: 150 }} onclick={close} class="fixed inset-0 bg-black/70 backdrop-blur-sm z-60 flex items-center justify-center p-8">
-		<div onclick={(e) => e.stopPropagation()} class="bg-[#161619] border border-[#333] rounded-2xl w-full max-w-4xl h-[40rem] max-h-full flex flex-col overflow-hidden shadow-2xl">
+		<div onclick={(e) => e.stopPropagation()} class="settings-window bg-[#161619] border border-[#333] rounded-2xl max-h-full flex flex-col overflow-hidden shadow-2xl">
 			<div class="h-14 border-b border-[#333] bg-[#1a1a1d] px-6 flex items-center justify-between shrink-0 select-none">
 				<div class="flex items-center space-x-3">
 					<span class="text-xl">⚙</span>
@@ -582,6 +582,16 @@
 {/if}
 
 <style>
+	/* 2/3 de la hauteur de la fenêtre de l'app, au format 4:3, sans dépasser 90 % de sa largeur ;
+	   jamais plus petite que l'ancienne taille (56 × 40 rem) tant qu'elle tient dans la fenêtre */
+	.settings-window {
+		height: max(40rem, 66.667vh);
+		width: min(max(56rem, calc(66.667vh * 4 / 3)), 90vw);
+	}
+	/* Explications : lignes d'environ 80 caractères au plus, les champs gardent toute la largeur */
+	#settings-panel p {
+		max-width: 80ch;
+	}
 	.section-tab {
 		text-align: left;
 		padding: 0.55rem 0.9rem 0.55rem calc(0.9rem - 3px);
