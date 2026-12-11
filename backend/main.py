@@ -1627,6 +1627,22 @@ class FieldRequest(BaseModel):
 # Une cible de l'utilisateur et un objet du catalogue à moins de cette distance sont le même objet
 SAME_OBJECT_ARCMIN = 1.0
 
+@app.get("/api/catalog/search")
+def search_catalog(q: str, limit: int = 12):
+    """Suggestions OpenNGC pour la désignation d'une cible, avec les cibles déjà saisies qui y correspondent."""
+    try:
+        results = catalog.search(q, max(1, min(limit, 30)))
+    except (OSError, ValueError) as err:
+        raise HTTPException(status_code=500, detail=f"Catalogue illisible : {err}")
+    conn = connect()
+    mine = [(tid, catalog.name_keys([name, *re.split(r"[,;/]", others or "")]))
+            for tid, name, others in conn.execute("SELECT id, name, other_designations FROM targets")]
+    conn.close()
+    for obj in results:
+        keys = catalog.name_keys([obj["name"], *obj["designations"]])
+        obj["targetId"] = next((tid for tid, target_keys in mine if keys & target_keys), None)
+    return {"results": results, "credit": catalog.CATALOG_CREDIT}
+
 @app.post("/api/images/field")
 def objects_in_field(request: FieldRequest):
     """Objets du catalogue OpenNGC et cibles de l'utilisateur présents sur une image calée."""
