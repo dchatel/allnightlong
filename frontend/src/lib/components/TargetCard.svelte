@@ -2,6 +2,7 @@
 	import { appState } from '$lib/state.svelte';
 	import TargetFields from '$lib/components/TargetFields.svelte';
 	import Input from './Input.svelte';
+	import DesignationInput from './DesignationInput.svelte';
 	import { minutesText } from '$lib/planning';
 
     let target = $derived(appState.activeTarget!);
@@ -18,25 +19,37 @@
     function setField(key: string) {
         return (v: string) => { appState.targetForm[key] = v; };
     }
+
+    // Noms des champs signalés comme différents du catalogue
+    const FIELD_LABELS: Record<string, string> = {
+        usualName: 'nom usuel', constellation: 'constellation', otherDesignations: 'désignations', type: 'type',
+        magnitude: 'magnitude', colorIndex: 'B − V', surfBrightness: 'brillance surf.', size: 'taille', ra: 'AD', dec: 'DEC'
+    };
 </script>
 
 <section class="bg-[#1a1a1d] p-6 rounded-lg border border-[#333] shadow-xl shrink-0 flex flex-col gap-5">
 
 	<!-- ================= EN-TÊTE (Pleine largeur) ================= -->
 	<div class="flex justify-between items-center border-b border-[#333] pb-4">
-		<div class="flex items-baseline space-x-4">
-			<Input
-				isEditing={appState.isEditingTarget}
-				class={appState.isEditingTarget ? "form-input text-xl font-bold text-white w-40" : "text-2xl font-black text-white"}
-				value={fieldValue('name')}
-				onchange={setField('name')}
-			/>
-			<Input
-				isEditing={appState.isEditingTarget}
-				class={appState.isEditingTarget ? "form-input text-sm text-surface-400 w-60" : "text-sm text-surface-400 font-semibold"}
-				value={fieldValue('usualName')}
-				onchange={setField('usualName')}
-			/>
+		<div class="flex space-x-4" class:items-baseline={!appState.isEditingTarget} class:items-end={appState.isEditingTarget}>
+			{#if appState.isEditingTarget}
+				<!-- En édition, les deux noms sont étiquetés comme les autres champs de la fiche -->
+				<div class="text-xs">
+					<label for="target-name" class="text-surface-400 block mb-1">Désignation principale</label>
+					<DesignationInput id="target-name" class="form-input text-xl font-bold text-white w-40"
+						value={fieldValue('name')} onchange={setField('name')}
+						currentTargetId={appState.isNewTarget ? null : appState.targetForm.id}
+						onpick={obj => appState.pickCatalogObject(obj)} />
+				</div>
+				<div class="text-xs">
+					<label for="target-usual-name" class="text-surface-400 block mb-1">Nom usuel</label>
+					<Input id="target-usual-name" isEditing class="form-input text-sm text-surface-400 w-60"
+						value={fieldValue('usualName')} onchange={setField('usualName')} />
+				</div>
+			{:else}
+				<span class="text-2xl font-black text-white">{target.name}</span>
+				<span class="text-sm text-surface-400 font-semibold">{target.usualName}</span>
+			{/if}
 			{#if !appState.isEditingTarget}
 				<span class="text-xs text-surface-300" title="Poses retenues × durée de pose, sur toutes les observations de la cible">
 					{totals.minutes > 0 ? `${minutesText(totals.minutes)} de pose sur ${totals.nights} nuit${totals.nights > 1 ? 's' : ''}` : 'jamais observée'}
@@ -58,6 +71,17 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if appState.isEditingTarget && appState.catalogDiff}
+		<div class="-mt-2 flex flex-wrap items-center gap-3 text-xs text-surface-300 border border-[#444] rounded px-3 py-2">
+			<span>
+				Champs vides remplis depuis le catalogue. Gardés tels quels, car différents du catalogue :
+				<b class="text-white">{appState.catalogDiff.keys.map(k => FIELD_LABELS[k] ?? k).join(', ')}</b>.
+			</span>
+			<button onclick={() => appState.replaceAllFromCatalog()} class="btn-secondary text-xs">Tout remplacer par le catalogue</button>
+			<button onclick={() => (appState.catalogDiff = null)} class="text-surface-400 hover:text-white" title="Garder mes valeurs">✕</button>
+		</div>
+	{/if}
 
 	<!-- ================= CORPS (2 Colonnes) ================= -->
 	<TargetFields

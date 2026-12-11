@@ -202,3 +202,37 @@ def targets_in_field(calibration: dict, targets: list) -> list:
         if position:
             found.append({"id": target["id"], "x": round(position[0], 1), "y": round(position[1], 1)})
     return found
+
+
+@lru_cache(maxsize=1)
+def _search_index() -> tuple:
+    """Pour chaque objet : ses désignations comparables (la principale d'abord) et ses noms usuels en minuscules."""
+    return tuple(
+        (obj, [(key, i == 0) for i, name in enumerate([obj["name"], *obj["designations"]]) for key in name_keys([name])],
+         [n.lower() for n in obj["commonNames"]])
+        for obj in objects()
+    )
+
+
+def search(query: str, limit: int = 12) -> list:
+    """Objets dont une désignation commence par la saisie (« m4 », « NGC 70 », « sh2-155 »),
+    puis ceux dont le nom usuel (anglais) la contient. Le plus proche d'abord."""
+    key = next(iter(name_keys([query.strip()])), "")
+    text = query.strip().lower()
+    if not key:
+        return []
+    found = []
+    for obj, keys, common in _search_index():
+        best = None
+        for candidate, primary in keys:
+            if candidate.startswith(key):
+                # Exact, puis la plus courte (M 4 avant M 40), la principale avant les autres
+                rank = (0 if candidate == key else 1, len(candidate), 0 if primary else 1)
+                best = rank if best is None or rank < best else best
+        if best is None and len(text) >= 3 and any(text in n for n in common):
+            best = (2, 0, 0)
+        if best is not None:
+            magnitude = obj["magnitude"] if obj["magnitude"] is not None else 99.0
+            found.append((best, magnitude, obj["name"], obj))
+    found.sort(key=lambda item: item[:3])
+    return [dict(item[3]) for item in found[:limit]]

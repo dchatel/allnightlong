@@ -6,6 +6,7 @@ import { message, open } from '@tauri-apps/plugin-dialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { runChecks } from '$lib/checks';
+import { targetFromObject } from '$lib/catalog';
 import { currentNightDate, type ForecastReading } from '$lib/planning';
 import { slide, fade } from 'svelte/transition';
 
@@ -73,7 +74,7 @@ async function readApiError(res: Response) {
 }
 
 // Lève une erreur si la requête échoue : le code qui suit un appel peut se fier à la réponse
-async function apiFetch(path: string, init: RequestInit = {}) {
+export async function apiFetch(path: string, init: RequestInit = {}) {
 	const res = await fetch(`${apiUrl}${path}`, {
 		...init,
 		headers: { ...init.headers, Authorization: `Bearer ${backendToken}` }
@@ -1235,7 +1236,45 @@ Vous pouvez changer le dossier dans les réglages.`,
 		this.closeObservation();
 	}
 
+	// Après le choix d'un objet du catalogue sur une cible existante : les champs déjà remplis
+	// qui diffèrent du catalogue (gardés tels quels, « Tout remplacer » les reprend)
+	catalogDiff = $state<{ fields: Record<string, string>; keys: string[] } | null>(null);
+
+	get isNewTarget() {
+		return !!this.targetForm?.id && this.targetForm.id > 1000000000;
+	}
+
+	// Choix d'une suggestion du catalogue dans la désignation principale
+	pickCatalogObject(obj: CatalogObject & { targetId: number | null }) {
+		if (obj.targetId != null && obj.targetId !== this.targetForm.id && this.isNewTarget) {
+			// L'objet est déjà une cible : on ouvre sa fiche plutôt que d'en créer un double
+			this.cancelEditTarget();
+			this.selectTarget(obj.targetId);
+			return;
+		}
+		const fields = targetFromObject(obj);
+		if (this.isNewTarget) {
+			Object.assign(this.targetForm, fields);
+			this.catalogDiff = null;
+			return;
+		}
+		const keys: string[] = [];
+		for (const [key, value] of Object.entries(fields)) {
+			const current = String(this.targetForm[key] ?? '').trim();
+			if (key === 'name' || !current) this.targetForm[key] = value;
+			else if (current !== value.trim()) keys.push(key);
+		}
+		this.catalogDiff = keys.length ? { fields, keys } : null;
+	}
+
+	replaceAllFromCatalog() {
+		if (!this.catalogDiff) return;
+		Object.assign(this.targetForm, this.catalogDiff.fields);
+		this.catalogDiff = null;
+	}
+
 	startEditTarget() {
+		this.catalogDiff = null;
 		if (this.activeTarget) {
 			this.targetForm = { ...this.activeTarget };
 			this.isEditingTarget = true;
@@ -1243,6 +1282,7 @@ Vous pouvez changer le dossier dans les réglages.`,
 	}
 
 	async saveTarget() {
+		this.catalogDiff = null;
 		try {
 			// On clone l'objet pour ne pas modifier l'original en cours de route
 			const targetToSave = { ...this.targetForm };
@@ -1327,6 +1367,7 @@ Vous pouvez changer le dossier dans les réglages.`,
 
 	cancelEditTarget() {
 		this.isEditingTarget = false;
+		this.catalogDiff = null;
 
 		// Si on annule la création d'un TOUT NOUVEL objet (ID temporaire),
 		// on le retire de la mémoire pour éviter les fantômes.

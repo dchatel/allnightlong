@@ -344,6 +344,12 @@
 </section>
 
 <style>
+	/* Les textes posés sur les cases laissent passer la souris : l'infobulle de la case s'affiche
+	   aussi au-dessus du chiffre, sans curseur de texte */
+	svg text {
+		pointer-events: none;
+		user-select: none;
+	}
 	.nav-btn {
 		background: #2a2a2d;
 		border: 1px solid #444;

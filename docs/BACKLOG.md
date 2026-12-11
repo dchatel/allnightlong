@@ -90,7 +90,7 @@ Extraire tout ou partie des observations, sous plusieurs formes. Un même choix 
 
 ## Saisie
 
-- [ ] Pré-remplir une nouvelle cible depuis le catalogue OpenNGC en tapant son nom (« NGC 891 », « M 42 ») : le catalogue est déjà chargé par le backend.
+- [x] Pré-remplir une nouvelle cible depuis le catalogue OpenNGC en tapant son nom (« NGC 891 », « M 42 ») : autocomplétion sur la désignation principale (lot 26), toutes désignations OpenNGC et noms usuels anglais ; nouvelle cible remplie en entier, cible existante seulement dans ses champs vides (« Tout remplacer par le catalogue ») ; un objet déjà saisi ouvre sa fiche.
 - [ ] Import d'une nuit entière : pointer le dossier du Seestar ; observation, cibles et images créées à partir des en-têtes FITS.
 
 ## Ordre conseillé
