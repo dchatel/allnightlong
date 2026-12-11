@@ -11,6 +11,9 @@
 	let autoBackupFolder = $state('');
 	let autoBackupFrequency = $state<AutoBackupFrequency>('daily');
 	let autoBackupKeep = $state(10);
+	let planTwilight = $state<'astro' | 'nautical'>('astro');
+	let planMoonNew = $state(15);
+	let planMoonFull = $state(60);
 	let saving = $state(false);
 	let backingUp = $state(false);
 	let backupNowMessage = $state('');
@@ -46,6 +49,9 @@
 		autoBackupFolder = settings.autoBackupFolder;
 		autoBackupFrequency = settings.autoBackupFrequency;
 		autoBackupKeep = settings.autoBackupKeep;
+		planTwilight = settings.planTwilight;
+		planMoonNew = settings.planMoonNew;
+		planMoonFull = settings.planMoonFull;
 	}
 
 	// À chaque ouverture (et seulement là : relire les réglages après
@@ -184,7 +190,10 @@
 			autoBackupEnabled,
 			autoBackupFolder: autoBackupFolder.trim(),
 			autoBackupFrequency,
-			autoBackupKeep: Number(autoBackupKeep)
+			autoBackupKeep: Number(autoBackupKeep),
+			planTwilight,
+			planMoonNew: Number(planMoonNew),
+			planMoonFull: Number(planMoonFull)
 		});
 		saving = false;
 	}
@@ -272,6 +281,32 @@
 					<p class="text-[11px] text-surface-400 leading-relaxed">
 						La météo est récupérée sur Open-Meteo pour le créneau des observations de la nuit, élargi de cette marge
 						avant et après. Les valeurs saisies ou corrigées à la main ne sont jamais écrasées.
+					</p>
+				</section>
+
+				<section class="bg-[#1e1e21] p-4 rounded-lg border border-[#333] space-y-3">
+					<span class="text-[10px] uppercase font-bold text-surface-400 block border-b border-[#333] pb-1.5">Planification</span>
+					<div class="flex items-center gap-3">
+						<label for="settings-plan-twilight" class="text-xs text-white font-bold">Nuit utile</label>
+						<select id="settings-plan-twilight" class="form-input" style="width: 16rem" bind:value={planTwilight}>
+							<option value="astro">Nuit astronomique (Soleil sous −18°)</option>
+							<option value="nautical">Dès la nuit nautique (Soleil sous −12°)</option>
+						</select>
+					</div>
+					<div class="flex items-center gap-3 flex-wrap">
+						<span class="text-xs text-white font-bold">Distance minimale à la Lune</span>
+						<label class="text-xs text-surface-300 flex items-center gap-1.5">
+							nouvelle Lune
+							<input type="number" min="0" max="90" step="5" class="form-input" style="width: 4.5rem" bind:value={planMoonNew} /> °
+						</label>
+						<label class="text-xs text-surface-300 flex items-center gap-1.5">
+							pleine Lune
+							<input type="number" min="0" max="120" step="5" class="form-input" style="width: 4.5rem" bind:value={planMoonFull} /> °
+						</label>
+					</div>
+					<p class="text-[11px] text-surface-400 leading-relaxed">
+						Entre les deux, la distance exigée suit l'illumination de la Lune. Avec un filtre à bande étroite,
+						baissez la valeur de la pleine Lune (30° environ) ; à 0°, la Lune n'est plus prise en compte.
 					</p>
 				</section>
 

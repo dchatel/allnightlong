@@ -6,6 +6,7 @@ import { message, open } from '@tauri-apps/plugin-dialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { runChecks } from '$lib/checks';
+import { currentNightDate, type ForecastReading } from '$lib/planning';
 import { slide, fade } from 'svelte/transition';
 
 // En production, le port est annoncé par le backend à son démarrage
@@ -20,6 +21,10 @@ export type Settings = {
 	autoBackupFolder: string;
 	autoBackupFrequency: AutoBackupFrequency;
 	autoBackupKeep: number;
+	// Planification : début de la nuit utile, distance minimale à la Lune (nouvelle, pleine)
+	planTwilight: 'astro' | 'nautical';
+	planMoonNew: number;
+	planMoonFull: number;
 	// Lecture seule, remplis par le backend
 	autoBackupLast?: string;
 	autoBackupError?: string;
@@ -77,6 +82,16 @@ async function apiFetch(path: string, init: RequestInit = {}) {
 	return res;
 }
 
+// Préférence d'affichage gardée en local
+function remembered<T>(key: string, fallback: T): T {
+	try {
+		const raw = localStorage.getItem(`allnightlong.${key}`);
+		return raw === null ? fallback : (JSON.parse(raw) as T);
+	} catch {
+		return fallback;
+	}
+}
+
 async function showApiError(title: string, err: unknown) {
 	console.error(`${title}:`, err);
 	// fetch lève une TypeError quand le serveur est injoignable
@@ -115,13 +130,8 @@ interface HorizonEditor {
 	onApply: (horizon: Horizon | null, minAltitude: number | null) => void;
 }
 
-// Hauteur de l'horizon dans une direction (azimut en degrés, interpolé entre deux degrés)
-export function horizonAt(horizon: Horizon | null | undefined, azimuth: number) {
-	if (!horizon) return 0;
-	const a = ((azimuth % 360) + 360) % 360;
-	const i = Math.floor(a), t = a - i;
-	return horizon.alt[i] * (1 - t) + horizon.alt[(i + 1) % 360] * t;
-}
+// Hauteur de l'horizon dans une direction : dans astro.ts, sans dépendance vers cet état
+export { horizonAt } from '$lib/astro';
 
 interface LocationEditor {
 	form: Location;
@@ -430,7 +440,18 @@ class AppState {
 	targetSheet = $state<TargetSheet | null>(null);
 
 	// --- ÉTATS DE L'INTERFACE ---
-	leftTab = $state<'targets' | 'observations'>('targets');
+	leftTab = $state<'targets' | 'observations' | 'tonight'>('targets');
+
+	// --- PLANIFICATION (onglet « Cette nuit ») ---
+	// Nuit (soir « AAAA-MM-JJ »), lieu et liste de cibles ; le lieu et les choix d'affichage sont retenus
+	planNight = $state(currentNightDate());
+	planLocationId = $state<number | null>(remembered('planLocationId', null));
+	planList = $state<'toObserve' | 'all'>(remembered('planList', 'toObserve'));
+	planSort = $state<'useful' | 'best' | 'name'>(remembered('planSort', 'useful'));
+	planHideEmpty = $state<boolean>(remembered('planHideEmpty', false));
+	// Prévisions de nébulosité par lieu et par nuit (clé « lieu|nuit »), et leur état
+	forecasts = $state<Record<string, ForecastReading[]>>({});
+	forecastStatus = $state<Record<string, string>>({});
 	searchQuery = $state('');
 	targetSortDescending = $state(false);
 	observationSearch = $state('');
@@ -466,7 +487,10 @@ class AppState {
 		autoBackupEnabled: false,
 		autoBackupFolder: '',
 		autoBackupFrequency: 'daily',
-		autoBackupKeep: 10
+		autoBackupKeep: 10,
+		planTwilight: 'astro',
+		planMoonNew: 15,
+		planMoonFull: 60
 	});
 	private closing = false;
 
@@ -579,6 +603,63 @@ class AppState {
 				.some(text => String(text ?? '').toLowerCase().includes(query)))
 		);
 		return this.observationSortOldestFirst ? list.reverse() : list;
+	}
+
+	// Lieu de la planification : celui choisi, sinon celui de la dernière observation, sinon le premier
+	get planLocation(): Location | null {
+		const chosen = this.locations.find(l => l.id === this.planLocationId);
+		if (chosen) return chosen;
+		const recent = this.observationsByDate.find(o => o.locationId != null && this.locations.some(l => l.id === o.locationId));
+		return this.locations.find(l => l.id === recent?.locationId) ?? this.locations[0] ?? null;
+	}
+
+	setPlanPreference(key: 'planLocationId' | 'planList' | 'planSort' | 'planHideEmpty', value: any) {
+		(this as any)[key] = value;
+		try { localStorage.setItem(`allnightlong.${key}`, JSON.stringify(value)); } catch { /* stockage indisponible */ }
+	}
+
+	// Nébulosité prévue pour la nuit (au-delà de 16 jours ou hors ligne : rien)
+	async loadForecast(location: Location, nightDate: string, t0: number, t1: number) {
+		const key = `${location.id}|${nightDate}`;
+		if (this.forecasts[key] || this.forecastStatus[key] === 'loading') return;
+		const stamp = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
+		this.forecastStatus[key] = 'loading';
+		try {
+			const params = new URLSearchParams({ lat: String(location.lat), lon: String(location.lon), start: stamp(t0 - 3_600_000), end: stamp(t1 + 3_600_000) });
+			const res = await apiFetch(`/forecast?${params}`);
+			this.forecasts[key] = await res.json();
+			this.forecastStatus[key] = '';
+		} catch (err) {
+			this.forecastStatus[key] = err instanceof TypeError ? 'Le serveur local ne répond pas.' : (err as Error).message;
+		}
+	}
+
+	// Temps de pose retenu cumulé sur une cible (poses bonnes × durée), et nombre de nuits
+	targetTotals(targetId: number) {
+		let minutes = 0;
+		const nights = new Set<string>();
+		for (const obs of this.observations) {
+			if (!(obs.targets ?? []).some((row: ObservationTarget) => row.targetId === targetId)) continue;
+			minutes += ((Number(obs.imgGood) || 0) * (Number(obs.subExposure) || 0)) / 60;
+			nights.add(obs.nightDate || String(obs.start ?? '').slice(0, 10));
+		}
+		return { minutes, nights: nights.size };
+	}
+
+	// Case ☆ « À observer », sans passer par la modification de la cible
+	async toggleToObserve(target: any) {
+		const value = !target.toObserve;
+		try {
+			await apiFetch(`/targets/${target.id}/to-observe`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ value })
+			});
+			const stored = this.targets.find(t => t.id === target.id);
+			if (stored) stored.toObserve = value;
+		} catch (err) {
+			await showApiError('Cible non modifiée', err);
+		}
 	}
 
 	get activeTarget() {

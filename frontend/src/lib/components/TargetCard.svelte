@@ -2,8 +2,11 @@
 	import { appState } from '$lib/state.svelte';
 	import TargetFields from '$lib/components/TargetFields.svelte';
 	import Input from './Input.svelte';
+	import { minutesText } from '$lib/planning';
 
     let target = $derived(appState.activeTarget!);
+    // Temps de pose retenu cumulé sur toutes les nuits
+    let totals = $derived(appState.targetTotals(target.id));
 
     // Petit helper local : en édition on lit/écrit dans targetForm,
     // sinon on ne fait qu'afficher la valeur de target.
@@ -34,6 +37,11 @@
 				value={fieldValue('usualName')}
 				onchange={setField('usualName')}
 			/>
+			{#if !appState.isEditingTarget}
+				<span class="text-xs text-surface-300" title="Poses retenues × durée de pose, sur toutes les observations de la cible">
+					{totals.minutes > 0 ? `${minutesText(totals.minutes)} de pose sur ${totals.nights} nuit${totals.nights > 1 ? 's' : ''}` : 'jamais observée'}
+				</span>
+			{/if}
 		</div>
 		
 		<div class="flex space-x-2">
@@ -42,6 +50,9 @@
 				<button onclick={() => appState.cancelEditTarget()} class="btn-secondary">Annuler</button>
 				<button onclick={() => appState.deleteTarget()} class="btn-danger">Supprimer</button>
 			{:else}
+				<button onclick={() => appState.toggleToObserve(target)} aria-pressed={!!target.toObserve}
+					class="btn-secondary text-xs" class:to-observe={target.toObserve}
+					title="La liste « À observer » choisit les cibles de l'onglet Cette nuit">{target.toObserve ? '★ À observer' : '☆ À observer'}</button>
 				<button onclick={() => appState.openTargetReport(target)} class="btn-secondary text-xs" title="Dossier PDF : la cible, l'historique et la fiche de chaque observation">Dossier PDF…</button>
 				<button onclick={() => appState.startEditTarget()} class="btn-secondary text-xs">Modifier la cible</button>
 			{/if}
@@ -56,3 +67,10 @@
 		onViewClick={() => appState.showMapModal = true}
 	/>
 </section>
+
+<style>
+	.to-observe {
+		color: #fbbf24;
+		font-weight: 700;
+	}
+</style>

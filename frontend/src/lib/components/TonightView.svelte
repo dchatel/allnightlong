@@ -1,0 +1,368 @@
+<script lang="ts">
+	import { appState } from '$lib/state.svelte';
+	import { targetCoords } from '$lib/astro';
+	import {
+		currentNightDate, isClear, localTime, minutesText, nightFrame, planNight, shiftNight, SLOT_REASONS,
+		type Segment, type TargetPlan
+	} from '$lib/planning';
+	import AltitudeChart from './AltitudeChart.svelte';
+
+	// Onglet « Cette nuit » : pour chaque cible, quand elle est utilisable cette nuit et, sinon, pourquoi.
+	// Heures locales : on prépare sa soirée à l'heure de la montre.
+
+	const LABEL_W = 190;
+	const RIGHT_W = 190;
+	const ROW_H = 22;
+
+	let width = $state(900);
+	// 24 px d'écarts entre colonnes, 20 px pour la barre de défilement verticale
+	let timelineW = $derived(Math.max(200, width - LABEL_W - RIGHT_W - 44));
+	let expanded = $state<number | null>(null);
+
+	let location = $derived(appState.planLocation);
+	let flagged = $derived(appState.targets.filter(t => t.toObserve));
+	// Liste « À observer » par défaut ; toutes les cibles tant qu'aucune n'est cochée
+	let useAll = $derived(appState.planList === 'all' || flagged.length === 0);
+	let candidates = $derived(useAll ? appState.targets : flagged);
+	let withoutCoords = $derived(candidates.filter(t => !targetCoords(t)).length);
+
+	let frame = $derived(location ? nightFrame(appState.planNight, location) : null);
+	let forecastKey = $derived(location ? `${location.id}|${appState.planNight}` : '');
+	let forecast = $derived(appState.forecasts[forecastKey] ?? []);
+	let forecastStatus = $derived(appState.forecastStatus[forecastKey] ?? '');
+
+	$effect(() => {
+		if (location && frame) appState.loadForecast(location, appState.planNight, frame.t0, frame.t1);
+	});
+
+	let plan = $derived(location ? planNight(appState.planNight, location, candidates, appState.settings, forecast) : null);
+
+	let rows = $derived.by(() => {
+		if (!plan) return [] as TargetPlan[];
+		let list = plan.plans.slice();
+		if (appState.planHideEmpty) list = list.filter(p => p.usefulMinutes > 0);
+		if (appState.planSort === 'useful') list.sort((a, b) => b.usefulMinutes - a.usefulMinutes || a.target.name.localeCompare(b.target.name));
+		else if (appState.planSort === 'best') list.sort((a, b) => (a.bestTime ?? Infinity) - (b.bestTime ?? Infinity));
+		else list.sort((a, b) => a.target.name.localeCompare(b.target.name, 'fr', { numeric: true }));
+		return list;
+	});
+
+	const x = (t: number) => (plan && plan.t1 > plan.t0 ? ((t - plan.t0) / (plan.t1 - plan.t0)) * timelineW : 0);
+
+	// Graduations à chaque heure ronde (heure locale), libellées une heure sur deux
+	let ticks = $derived.by(() => {
+		if (!plan) return [];
+		const list: { t: number; label: string }[] = [];
+		const first = new Date(plan.t0);
+		first.setMinutes(0, 0, 0);
+		for (let t = first.getTime() + 3_600_000; t < plan.t1; t += 3_600_000) {
+			const hour = new Date(t).getHours();
+			list.push({ t, label: hour % 2 === 0 ? `${String(hour).padStart(2, '0')} h` : '' });
+		}
+		return list;
+	});
+
+	// Bande du ciel : jour, crépuscules, nuit noire (des gris, libellés dessous)
+	const SKY = [
+		{ above: -6, fill: '#71717a' },
+		{ above: -12, fill: '#52525b' },
+		{ above: -18, fill: '#3f3f46' },
+		{ above: -91, fill: '#1f1f26' }
+	];
+	let skyBands = $derived.by(() => {
+		if (!plan) return [];
+		const bands: { from: number; to: number; fill: string }[] = [];
+		for (const s of plan.sun) {
+			const fill = (SKY.find(b => s.alt > b.above) ?? SKY[SKY.length - 1]).fill;
+			const last = bands[bands.length - 1];
+			if (last && last.fill === fill) last.to = s.t + 5 * 60_000;
+			else bands.push({ from: s.t, to: s.t + 5 * 60_000, fill });
+		}
+		return bands;
+	});
+
+	// Nébulosité prévue, heure par heure (nuages bas et moyens : ce qui bouche le ciel)
+	let cloudHours = $derived.by(() => {
+		if (!plan) return [];
+		return forecast
+			.map(r => ({ t: Date.parse(`${r.time.replace(' ', 'T')}:00Z`), r }))
+			.filter(h => h.t >= plan.t0 - 1_800_000 && h.t <= plan.t1)
+			.map(h => ({
+				t: h.t,
+				cover: h.r.cloudLow == null || h.r.cloudMid == null ? null : Math.max(h.r.cloudLow, h.r.cloudMid),
+				high: h.r.cloudHigh,
+				clear: isClear(h.r)
+			}));
+	});
+
+	let nightLabel = $derived.by(() => {
+		const first = new Date(`${appState.planNight}T12:00:00`);
+		const next = new Date(first);
+		next.setDate(next.getDate() + 1);
+		const day = new Intl.DateTimeFormat('fr-FR', { day: 'numeric' });
+		const month = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long' });
+		const sameMonth = first.getMonth() === next.getMonth();
+		return `Nuit du ${sameMonth ? day.format(first) : month.format(first)} au ${month.format(next)}`;
+	});
+	let isTonight = $derived(appState.planNight === currentNightDate());
+
+	function segmentTitle(segment: Segment) {
+		return `${localTime(segment.from)} → ${localTime(segment.to)} · ${SLOT_REASONS[segment.state]}`;
+	}
+
+	// Raison écrite sur un créneau hachuré, quand il est assez large pour la porter
+	function segmentLabel(segment: Segment) {
+		const w = x(segment.to) - x(segment.from);
+		const text = SLOT_REASONS[segment.state];
+		return w > text.length * 6 + 6 ? text : '';
+	}
+</script>
+
+<section class="flex flex-col min-h-0 h-full" bind:clientWidth={width}>
+	<!-- Nuit, lieu, liste, tri -->
+	<div class="flex flex-wrap items-center gap-3 mb-4">
+		<button class="nav-btn" title="Nuit précédente" onclick={() => (appState.planNight = shiftNight(appState.planNight, -1))}>‹</button>
+		<h2 class="text-lg font-bold text-white min-w-[15rem] text-center">{nightLabel}</h2>
+		<button class="nav-btn" title="Nuit suivante" onclick={() => (appState.planNight = shiftNight(appState.planNight, 1))}>›</button>
+		{#if !isTonight}
+			<button class="text-xs text-indigo-300 hover:text-white underline" onclick={() => (appState.planNight = currentNightDate())}>Cette nuit</button>
+		{/if}
+		<input type="date" class="form-input text-xs" style="width: 9.5rem" title="Choisir la nuit (date du soir)"
+			value={appState.planNight} onchange={e => e.currentTarget.value && (appState.planNight = e.currentTarget.value)} />
+
+		<select class="form-input text-xs" style="width: 12rem" title="Lieu"
+			value={location?.id ?? ''} onchange={e => appState.setPlanPreference('planLocationId', Number(e.currentTarget.value))}>
+			{#each appState.locations as loc (loc.id)}
+				<option value={loc.id}>{loc.label}</option>
+			{/each}
+		</select>
+
+		<div class="flex items-center gap-3 ml-auto text-xs text-surface-300">
+			<select class="form-input text-xs" style="width: 12rem" title="Cibles affichées"
+				value={appState.planList} onchange={e => appState.setPlanPreference('planList', e.currentTarget.value)}>
+				<option value="toObserve">Cibles ☆ à observer ({flagged.length})</option>
+				<option value="all">Toutes les cibles ({appState.targets.length})</option>
+			</select>
+			<select class="form-input text-xs" style="width: 11rem" title="Ordre"
+				value={appState.planSort} onchange={e => appState.setPlanPreference('planSort', e.currentTarget.value)}>
+				<option value="useful">Tri : durée utile</option>
+				<option value="best">Tri : passage au plus haut</option>
+				<option value="name">Tri : nom</option>
+			</select>
+			<label class="flex items-center gap-1.5 cursor-pointer select-none">
+				<input type="checkbox" checked={appState.planHideEmpty}
+					onchange={e => appState.setPlanPreference('planHideEmpty', e.currentTarget.checked)} />
+				Masquer les cibles sans créneau
+			</label>
+		</div>
+	</div>
+
+	{#if !location}
+		<p class="text-sm text-surface-400">Ajoutez un lieu (onglet Observations, fiche d'une observation) pour planifier une nuit.</p>
+	{:else if plan}
+		<!-- Repères de la nuit -->
+		<div class="text-xs text-surface-300 mb-2 flex flex-wrap gap-x-5 gap-y-1">
+			<span>Coucher du Soleil <b class="text-white">{localTime(plan.events.sunset)}</b></span>
+			<span>
+				{appState.settings.planTwilight === 'nautical' ? 'Nuit nautique' : 'Nuit astronomique'}
+				<b class="text-white">
+					{localTime(appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDusk : plan.events.astroDusk) || '—'}
+					→ {localTime(appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDawn : plan.events.astroDawn) || '—'}
+				</b>
+			</span>
+			<span>Lever du Soleil <b class="text-white">{localTime(plan.events.sunrise)}</b></span>
+			<span>
+				Lune <b class="text-white">{Math.round(plan.illumination)} %</b>
+				{#if plan.moonUp.length}
+					· levée {plan.moonUp.map(s => `${localTime(s.from)} → ${localTime(s.to)}`).join(', ')}
+					· distance exigée <b class="text-white">{Math.round(plan.moonLimit)}°</b>
+				{:else}
+					· couchée toute la nuit
+				{/if}
+			</span>
+			<span class="text-surface-500">heures locales</span>
+		</div>
+
+		{#if !plan.hasDark}
+			<p class="text-xs text-amber-200 border border-amber-700/60 rounded px-3 py-2 mb-2">
+				⚠ Pas de {appState.settings.planTwilight === 'nautical' ? 'nuit nautique' : 'nuit astronomique'} cette nuit :
+				le Soleil ne descend pas sous {String(plan.darkLimit).replace("-", "−")}°.
+				{#if appState.settings.planTwilight === 'astro'}Pour planifier quand même, choisissez « Dès la nuit nautique » dans les réglages (Planification).{/if}
+			</p>
+		{/if}
+
+		<div class="flex-1 min-h-0 overflow-y-auto pr-1">
+			<!-- Ciel, Lune, nuages, axe -->
+			<div class="flex items-end gap-3 sticky top-0 bg-[#121214] z-10 pb-1">
+				<div style="width: {LABEL_W}px" class="shrink-0 text-[11px] text-surface-400 space-y-[5px] text-right pb-[20px]">
+					<div class="h-[14px]">Ciel</div>
+					<div class="h-[12px]">Lune</div>
+					<div class="h-[16px]">Nuages bas et moyens</div>
+				</div>
+				<svg width={timelineW} height="76" class="shrink-0 overflow-visible" role="img" aria-label="Ciel, Lune et nuages pendant la nuit">
+					{#each skyBands as band, i (i)}
+						<rect x={x(band.from)} y="0" width={Math.max(0, x(band.to) - x(band.from))} height="14" fill={band.fill} />
+					{/each}
+					<rect x="0" y="0" width={timelineW} height="14" fill="none" stroke="#3f3f46" />
+					{#if plan.hasDark}
+						{@const dusk = appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDusk : plan.events.astroDusk}
+						{@const dawn = appState.settings.planTwilight === 'nautical' ? plan.events.nauticalDawn : plan.events.astroDawn}
+						{#if dusk && dawn}
+							<text x={(x(dusk.getTime()) + x(dawn.getTime())) / 2} y="10.5" text-anchor="middle" font-size="9.5" fill="#a1a1aa">nuit noire</text>
+						{/if}
+					{/if}
+					{#each plan.moonUp as moon, i (i)}
+						<rect x={x(moon.from)} y="19.5" width={Math.max(0, x(moon.to) - x(moon.from))} height="11" fill="none" stroke="#a1a1aa" stroke-dasharray="3 2">
+							<title>Lune levée {localTime(moon.from)} → {localTime(moon.to)}</title>
+						</rect>
+					{/each}
+					{#each cloudHours as hour (hour.t)}
+						{@const hx = x(hour.t)}
+						{#if hour.cover != null && hx > -10 && hx < timelineW + 10}
+							<rect x={hx - 9} y="36" width="18" height="16" rx="2" fill="#d4d4d8" fill-opacity={0.08 + (hour.cover / 100) * 0.55}
+								stroke={hour.clear ? '#e4e4e7' : 'none'} stroke-width="1">
+								<title>{localTime(hour.t)} · nuages bas/moyens {hour.cover} %, hauts {hour.high ?? '?'} %{hour.clear ? ' · dégagé' : ''}</title>
+							</rect>
+							<text x={hx} y="48" text-anchor="middle" font-size="10" fill={hour.cover > 45 ? '#121214' : '#e4e4e7'} font-weight={hour.clear ? 700 : 400}>{hour.cover}</text>
+						{/if}
+					{/each}
+					{#if cloudHours.length === 0}
+						<text x="0" y="48" font-size="11" fill="#8b8b94">
+							{forecastStatus === 'loading' ? 'Prévision en cours…' : forecastStatus ? `Prévision indisponible : ${forecastStatus}` : 'Pas de prévision pour cette nuit (au-delà de 16 jours ou passée).'}
+						</text>
+					{/if}
+					{#each ticks as tick (tick.t)}
+						<line x1={x(tick.t)} x2={x(tick.t)} y1="58" y2={tick.label ? 64 : 61} stroke="#52525b" />
+						{#if tick.label}<text x={x(tick.t)} y="75" text-anchor="middle" font-size="10" fill="#a1a1aa">{tick.label}</text>{/if}
+					{/each}
+					<line x1="0" x2={timelineW} y1="58" y2="58" stroke="#3f3f46" />
+				</svg>
+				<div style="width: {RIGHT_W}px" class="shrink-0 text-[11px] text-surface-400 pb-[20px]">
+					{#if cloudHours.length}chiffre en gras, encadré : heure dégagée{/if}
+				</div>
+			</div>
+
+			<!-- Une ligne par cible -->
+			<div class="divide-y divide-[#2a2a2d]/60 mt-1">
+				{#each rows as row (row.target.id)}
+					{@const totals = appState.targetTotals(row.target.id)}
+					<div>
+						<div class="flex items-center gap-3 py-2 hover:bg-[#1a1a1d] cursor-pointer" role="button" tabindex="0"
+							onclick={() => (expanded = expanded === row.target.id ? null : row.target.id)}
+							onkeydown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), (expanded = expanded === row.target.id ? null : row.target.id))}>
+							<div style="width: {LABEL_W}px" class="shrink-0 flex items-start gap-2 min-w-0">
+								<button class="star" class:star-on={row.target.toObserve}
+									title={row.target.toObserve ? 'Retirer de la liste « À observer »' : 'Ajouter à la liste « À observer »'}
+									aria-pressed={!!row.target.toObserve}
+									onclick={e => (e.stopPropagation(), appState.toggleToObserve(row.target))}>{row.target.toObserve ? '★' : '☆'}</button>
+								<div class="min-w-0">
+									<div class="text-sm font-bold text-white truncate">{row.target.name}</div>
+									<div class="text-[11px] text-surface-400 truncate">
+										{totals.minutes > 0 ? `déjà ${minutesText(totals.minutes)} · ${totals.nights} nuit${totals.nights > 1 ? 's' : ''}` : 'jamais observée'}
+									</div>
+								</div>
+							</div>
+							<svg width={timelineW} height={ROW_H} class="shrink-0" role="img" aria-label="Créneaux de {row.target.name}">
+								<defs>
+									<pattern id="hatch-{row.target.id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+										<line x1="0" y1="0" x2="0" y2="6" stroke="#71717a" stroke-width="2" />
+									</pattern>
+								</defs>
+								{#each ticks as tick (tick.t)}
+									<line x1={x(tick.t)} x2={x(tick.t)} y1="0" y2={ROW_H} stroke="#26262b" />
+								{/each}
+								{#each row.segments as segment, i (i)}
+									{#if segment.state !== 'below'}
+										{@const sx = x(segment.from)}
+										{@const sw = Math.max(1, x(segment.to) - sx)}
+										{#if segment.state === 'useful'}
+											<rect x={sx} y="3" width={sw} height={ROW_H - 6} fill="#818cf8"><title>{segmentTitle(segment)}</title></rect>
+										{:else}
+											<rect x={sx} y="5" width={sw} height={ROW_H - 10} fill="url(#hatch-{row.target.id})" stroke="#52525b" stroke-width="0.5">
+												<title>{segmentTitle(segment)}</title>
+											</rect>
+											{@const label = segmentLabel(segment)}
+											{#if label}
+												<text x={sx + sw / 2} y={ROW_H / 2 + 3.5} text-anchor="middle" font-size="10" fill="#e4e4e7" paint-order="stroke" stroke="#121214" stroke-width="3">{label}</text>
+											{/if}
+										{/if}
+									{/if}
+								{/each}
+								{#if row.bestTime}
+									<line x1={x(row.bestTime)} x2={x(row.bestTime)} y1="0" y2={ROW_H} stroke="#f4f4f5" stroke-width="1" stroke-dasharray="2 2" />
+								{/if}
+							</svg>
+							<div style="width: {RIGHT_W}px" class="shrink-0 text-xs leading-tight">
+								{#if row.usefulMinutes > 0}
+									<div class="text-white"><b>{minutesText(row.usefulMinutes)}</b> utiles
+										{#if row.clearMinutes != null}<span class="text-surface-300"> · {minutesText(row.clearMinutes)} dégagées</span>{/if}
+									</div>
+								{:else}
+									<div class="text-surface-400">aucun créneau utile</div>
+								{/if}
+								<div class="text-[11px] text-surface-400">
+									{#if row.maxAltitude != null}au plus haut {row.maxAltitude}° à {localTime(row.bestTime)}{:else}ne se lève pas{/if}
+								</div>
+							</div>
+						</div>
+						{#if expanded === row.target.id && frame}
+							{@const coords = targetCoords(row.target)}
+							{#if coords}
+								<div class="pb-3" style="padding-left: {LABEL_W + 12}px; padding-right: {RIGHT_W + 12}px">
+									<AltitudeChart targets={[{ name: row.target.name, coords }]} observer={frame.observer} t0={plan.t0} t1={plan.t1}
+										horizon={location.horizon} minAltitude={location.minAltitude} />
+									<p class="text-[11px] text-surface-500 mt-1">Graphique en heures TU, comme dans les observations.</p>
+								</div>
+							{/if}
+						{/if}
+					</div>
+				{:else}
+					<p class="text-sm text-surface-400 py-6">
+						{appState.planHideEmpty ? 'Aucune cible n’a de créneau utile cette nuit.' : 'Aucune cible avec des coordonnées.'}
+					</p>
+				{/each}
+			</div>
+
+			<!-- Légende et remarques -->
+			<div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-surface-400 mt-4 pt-3 border-t border-[#2a2a2d]">
+				<span class="flex items-center gap-1.5"><svg width="22" height="12"><rect width="22" height="12" fill="#818cf8" /></svg> utile (plein)</span>
+				<span class="flex items-center gap-1.5">
+					<svg width="22" height="12"><defs><pattern id="hatch-legend" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#71717a" stroke-width="2" /></pattern></defs><rect width="22" height="12" fill="url(#hatch-legend)" stroke="#52525b" stroke-width="0.5" /></svg>
+					levée, mais : crépuscule, Lune, arbre, obstacle ou trop bas (hachuré, raison écrite)
+				</span>
+				<span class="flex items-center gap-1.5"><svg width="22" height="12"><rect x="0.5" y="0.5" width="21" height="11" fill="none" stroke="#3f3f46" /></svg> sous l'horizon (vide)</span>
+				<span class="flex items-center gap-1.5"><svg width="10" height="12"><line x1="5" x2="5" y1="0" y2="12" stroke="#f4f4f5" stroke-dasharray="2 2" /></svg> au plus haut</span>
+				{#if useAll && appState.planList === 'toObserve'}
+					<span class="text-surface-300">Aucune cible cochée ☆ : toutes les cibles sont affichées.</span>
+				{/if}
+				{#if withoutCoords}
+					<span>{withoutCoords} cible{withoutCoords > 1 ? 's' : ''} sans coordonnées, non affichée{withoutCoords > 1 ? 's' : ''}.</span>
+				{/if}
+			</div>
+		</div>
+	{/if}
+</section>
+
+<style>
+	.nav-btn {
+		background: #2a2a2d;
+		border: 1px solid #444;
+		color: white;
+		width: 2rem;
+		height: 2rem;
+		border-radius: 0.375rem;
+		font-weight: 700;
+	}
+	.nav-btn:hover {
+		background: #333;
+	}
+	.star {
+		font-size: 1rem;
+		line-height: 1.2rem;
+		color: #71717a;
+	}
+	.star:hover,
+	.star-on {
+		color: #fbbf24;
+	}
+</style>
