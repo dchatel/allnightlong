@@ -28,7 +28,8 @@
 	<Sidebar />
 
 	<!-- 2. CONTENU PRINCIPAL (DROITE) -->
-	<main class="flex-1 h-full flex flex-col bg-[#121214] p-8 space-y-6 overflow-y-auto xl:overflow-hidden">
+	<!-- Fiche d'une cible : toute la partie droite défile ; les autres onglets gèrent leur propre défilement -->
+	<main class="flex-1 h-full flex flex-col bg-[#121214] p-8 space-y-6 overflow-y-auto {appState.leftTab === 'observations' || appState.leftTab === 'tonight' ? 'xl:overflow-hidden' : ''}">
 		{#if appState.leftTab === 'observations'}
 			<!-- Toutes les observations, en cartes (onglet Observations) -->
 			<ObservationBoard />
@@ -49,7 +50,7 @@
 
 			<!-- Historique des observations (toujours visible, la modal se place par-dessus) -->
 			<div
-				class="bg-[#161619] border border-[#2a2a2d] rounded-xl p-6 shadow-2xl flex flex-col shrink-0 h-auto xl:flex-1 xl:min-h-0 xl:overflow-hidden"
+				class="bg-[#161619] border border-[#2a2a2d] rounded-xl p-6 shadow-2xl flex flex-col shrink-0"
 				class:opacity-30={appState.isEditingTarget}
 				class:pointer-events-none={appState.isEditingTarget}
 			>

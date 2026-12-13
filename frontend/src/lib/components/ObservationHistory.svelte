@@ -3,7 +3,8 @@
 	import ObservationCard from '$lib/components/ObservationCard.svelte';
 </script>
 
-<div class="h-full overflow-y-auto">
+<!-- Pas de défilement propre : c'est toute la partie droite de la fiche qui défile -->
+<div>
 	<div class="flex items-center justify-between mb-4 shrink-0">
 		<h2 class="text-sm font-bold uppercase tracking-widest text-surface-100">Historique des observations</h2>
 		<button onclick={() => appState.createNewObservation()} class="btn-primary text-xs">+ Nouveau rapport</button>
