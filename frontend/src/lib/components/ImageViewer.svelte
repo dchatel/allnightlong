@@ -167,6 +167,38 @@
 		return { w: nw * k, h: nh * k, rx: left * k, ry: top * k, rw: (right - left) * k, rh: (bottom - top) * k };
 	});
 
+	// Appui sur la mini-carte : la vue se centre sur ce point, puis suit la souris tant que le bouton reste appuyé
+	let miniDragging = $state(false);
+	function centerOnMini(e: PointerEvent) {
+		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) * nw;
+		const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)) * nh;
+		fitted = false;
+		const { cx, cy } = clamp(s, stageW / 2 - px * s, stageH / 2 - py * s);
+		x = cx;
+		y = cy;
+	}
+	function onMiniDown(e: PointerEvent) {
+		if (e.button !== 0) return;
+		// La scène ne démarre pas son propre glisser
+		e.stopPropagation();
+		miniDragging = true;
+		centerOnMini(e);
+		try {
+			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		} catch {
+			// Pointeur déjà relâché : le centrage suffit
+		}
+	}
+	function onMiniMove(e: PointerEvent) {
+		e.stopPropagation();
+		if (miniDragging) centerOnMini(e);
+	}
+	function onMiniUp(e: PointerEvent) {
+		e.stopPropagation();
+		miniDragging = false;
+	}
+
 	let summary = $derived(image?.wcsSummary ? formatWcsSummary(image.wcsSummary) : null);
 	const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 </script>
@@ -238,7 +270,11 @@
 					{/key}
 					{#if mini}
 						<!-- Mini-carte : cadre de la partie visible -->
-						<div class="mini" style="width: {mini.w}px; height: {mini.h}px" aria-hidden="true">
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div class="mini" class:mini-active={miniDragging} style="width: {mini.w}px; height: {mini.h}px"
+							title="Appuyer et glisser pour se déplacer dans l'image"
+							onpointerdown={onMiniDown} onpointermove={onMiniMove} onpointerup={onMiniUp} onpointercancel={onMiniUp}
+							ondblclick={e => e.stopPropagation()} onwheel={e => e.stopPropagation()}>
 							<img src={imageSrc(image.path)} alt="" draggable="false" class="w-full h-full" />
 							<div class="mini-frame" style="left: {mini.rx}px; top: {mini.ry}px; width: {mini.rw}px; height: {mini.rh}px"></div>
 						</div>
@@ -271,7 +307,7 @@
 			<p class="shrink-0 -mt-1 text-xs text-surface-200">{image.caption}</p>
 		{/if}
 		<p class="shrink-0 -mt-2 text-[10px] text-surface-500">
-			Molette : zoom · glisser : déplacer · double-clic : entière ↔ 100 % · + − 0 1 · ← → images · Échap : fermer
+			Molette : zoom · glisser (ou sur la mini-carte) : déplacer · double-clic : entière ↔ 100 % · + − 0 1 · ← → images · Échap : fermer
 		</p>
 	</div>
 {/if}
@@ -307,9 +343,18 @@
 		border: 1px solid #71717a;
 		background: #000;
 		box-shadow: 0 4px 14px rgb(0 0 0 / 0.6);
-		pointer-events: none;
+		cursor: pointer;
+		touch-action: none;
+	}
+	.mini:hover,
+	.mini-active {
+		border-color: white;
+	}
+	.mini-active {
+		cursor: grabbing;
 	}
 	.mini img {
+		pointer-events: none;
 		opacity: 0.75;
 		object-fit: fill;
 	}
