@@ -225,6 +225,9 @@ class SettingsSchema(BaseModel):
     planTimeZone: str = "local"   # "local" ou "utc"
     # Horizon de la vue « À venir » (événements), en mois
     planEventsMonths: int = 3
+    # Visionneuse : annotations (objets du ciel, cibles) affichées à l'ouverture d'une image calée, et leur densité
+    viewerAnnotations: bool = True
+    viewerDensity: str = "normal"   # "low", "normal" ou "high"
     # En lecture seule : date de la dernière sauvegarde réussie, et dernière erreur
     autoBackupLast: str = ""
     autoBackupError: str = ""
@@ -420,6 +423,7 @@ def images_folder(conn) -> str:
 
 FONT_SCALES = (90, 100, 115, 130)
 PLAN_EVENTS_MONTHS = (1, 3, 6, 12)
+VIEWER_DENSITIES = ("low", "normal", "high")
 
 def settings_from_db(conn) -> "SettingsSchema":
     frequency = read_setting(conn, "auto_backup_frequency", "daily")
@@ -440,6 +444,8 @@ def settings_from_db(conn) -> "SettingsSchema":
         planMoonFull=int_setting(conn, "plan_moon_full", 60),
         planTimeZone="utc" if read_setting(conn, "plan_time_zone", "local") == "utc" else "local",
         planEventsMonths=months if (months := int_setting(conn, "plan_events_months", 3)) in PLAN_EVENTS_MONTHS else 3,
+        viewerAnnotations=read_setting(conn, "viewer_annotations", "1") == "1",
+        viewerDensity=density if (density := read_setting(conn, "viewer_density", "normal")) in VIEWER_DENSITIES else "normal",
         autoBackupLast=read_setting(conn, "auto_backup_last"),
         autoBackupError=read_setting(conn, "auto_backup_error"),
         databasePath=str(DB_PATH),
@@ -1138,6 +1144,8 @@ def save_settings(settings: SettingsSchema):
         raise HTTPException(status_code=422, detail="Début de nuit inconnu.")
     if settings.planEventsMonths not in PLAN_EVENTS_MONTHS:
         raise HTTPException(status_code=422, detail="Horizon des événements inconnu.")
+    if settings.viewerDensity not in VIEWER_DENSITIES:
+        raise HTTPException(status_code=422, detail="Densité des annotations inconnue.")
     if settings.planTimeZone not in ("local", "utc"):
         raise HTTPException(status_code=422, detail="Fuseau horaire de la planification inconnu.")
     if not (0 <= settings.planMoonNew <= 90 and 0 <= settings.planMoonFull <= 120):
@@ -1163,6 +1171,8 @@ def save_settings(settings: SettingsSchema):
     write_setting(cursor, "plan_moon_full", str(settings.planMoonFull))
     write_setting(cursor, "plan_time_zone", settings.planTimeZone)
     write_setting(cursor, "plan_events_months", str(settings.planEventsMonths))
+    write_setting(cursor, "viewer_annotations", "1" if settings.viewerAnnotations else "0")
+    write_setting(cursor, "viewer_density", settings.viewerDensity)
     write_setting(cursor, "auto_backup_enabled", "1" if settings.autoBackupEnabled else "0")
     write_setting(cursor, "auto_backup_folder", backup_folder)
     write_setting(cursor, "auto_backup_frequency", settings.autoBackupFrequency)
