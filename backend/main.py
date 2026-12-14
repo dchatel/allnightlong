@@ -32,6 +32,7 @@ import fits  # noqa: E402
 import wcs  # noqa: E402
 import catalog  # noqa: E402
 import archive  # noqa: E402
+import astap  # noqa: E402
 # numpy et Pillow, chargés au démarrage : chargés plus tard depuis un fil du serveur, l'exécutable
 # PyInstaller se bloque au premier calage (≈ 0,15 s de démarrage en plus)
 import align  # noqa: E402
@@ -1694,6 +1695,127 @@ def objects_in_field(request: FieldRequest):
         "targets": catalog.targets_in_field(calibration, targets),
         "credit": catalog.CATALOG_CREDIT,
     }
+
+
+# ================= ASTAP (calage des images sans FITS) =================
+# Installé à la demande dans le dossier de données de l'app (astap/bin, astap/db), ou installation
+# existante choisie par l'utilisateur (réglage « astap_path »). Voir astap.py.
+ASTAP_DIR = Path(DB_PATH).parent / "astap"
+
+class AstapJob:
+    """Installation d'ASTAP en arrière-plan, suivie par l'interface."""
+    def __init__(self):
+        self.state: dict = {"status": "idle"}
+
+    def progress(self, done: int, total: int, step: str):
+        self.state.update(done=done, total=total, step=step)
+
+ASTAP_JOB = AstapJob()
+
+def astap_status() -> dict:
+    conn = connect()
+    custom = read_setting(conn, "astap_path")
+    conn.close()
+    return {**astap.status(ASTAP_DIR, custom), "managedDir": str(ASTAP_DIR)}
+
+@app.get("/api/astap/status")
+def get_astap_status():
+    return {**astap_status(), "job": ASTAP_JOB.state}
+
+@app.get("/api/astap/plan")
+def get_astap_plan():
+    """Fichiers que l'installation téléchargera : nom, source, taille (lue sur le serveur de SourceForge)."""
+    files = []
+    for file, label in ((astap.program_file(), "Programme ASTAP (version en ligne de commande)"),
+                        (astap.DATABASE_FILE, f"Base d'étoiles {astap.DATABASE_NAME} (champs de 0,6° et plus)")):
+        files.append({"label": label, "name": Path(file).name, "url": astap.download_url(file),
+                      "size": astap.remote_size(file, USER_AGENT, SSL_CONTEXT)})
+    return {"files": files, "source": "SourceForge (projet astap-program, Han Kleijn)", "target": str(ASTAP_DIR)}
+
+def run_astap_install():
+    try:
+        astap.install(ASTAP_DIR, USER_AGENT, SSL_CONTEXT, ASTAP_JOB.progress)
+        # L'installation de l'app remplace un dossier choisi auparavant
+        conn = connect()
+        cursor = conn.cursor()
+        write_setting(cursor, "astap_path", "")
+        conn.commit()
+        conn.close()
+        ASTAP_JOB.state.update(status="done", error="")
+    except Exception as err:  # noqa: BLE001 - toute erreur est rapportée à l'interface
+        ASTAP_JOB.state.update(status="error", error=f"Installation impossible : {err}")
+
+@app.post("/api/astap/install")
+def install_astap():
+    if ASTAP_JOB.state.get("status") == "running":
+        raise HTTPException(status_code=409, detail="L'installation d'ASTAP est déjà en cours.")
+    ASTAP_JOB.state = {"status": "running", "done": 0, "total": 0, "step": "Préparation"}
+    threading.Thread(target=run_astap_install, daemon=True).start()
+    return ASTAP_JOB.state
+
+class AstapPathRequest(BaseModel):
+    path: str
+
+@app.post("/api/astap/use")
+def use_astap(request: AstapPathRequest):
+    """Utiliser une installation existante : le dossier d'ASTAP (ou son exécutable), avec sa base d'étoiles."""
+    folder = Path(request.path)
+    executable = astap.find_executable(folder)
+    if not executable:
+        raise HTTPException(status_code=422, detail="Aucun exécutable d'ASTAP (astap_cli ou astap) dans ce dossier.")
+    if not astap.find_database(executable.parent, folder if folder.is_dir() else executable.parent):
+        raise HTTPException(status_code=422, detail="ASTAP est là, mais sans base d'étoiles (fichiers « d05_… », « d50_… ») à côté.")
+    conn = connect()
+    cursor = conn.cursor()
+    write_setting(cursor, "astap_path", str(folder if folder.is_dir() else executable.parent))
+    conn.commit()
+    conn.close()
+    return astap_status()
+
+@app.post("/api/astap/uninstall")
+def uninstall_astap():
+    """Oublie le dossier choisi et supprime l'installation faite par l'app (jamais une installation manuelle)."""
+    if ASTAP_JOB.state.get("status") == "running":
+        raise HTTPException(status_code=409, detail="L'installation d'ASTAP est en cours.")
+    conn = connect()
+    cursor = conn.cursor()
+    write_setting(cursor, "astap_path", "")
+    conn.commit()
+    conn.close()
+    astap.uninstall(ASTAP_DIR)
+    ASTAP_JOB.state = {"status": "idle"}
+    return astap_status()
+
+class AstapSolveRequest(BaseModel):
+    imagePath: str
+    # Position approximative (degrés) : la cible de l'observation, pour chercher autour
+    ra: Optional[float] = None
+    dec: Optional[float] = None
+
+@app.post("/api/images/astap")
+def calibrate_with_astap(request: AstapSolveRequest):
+    """Calage d'une image par ASTAP ; rien n'est enregistré avant l'enregistrement du rapport."""
+    image_path = Path(request.imagePath)
+    if not image_path.is_file():
+        raise HTTPException(status_code=422, detail="L'image est introuvable sur le disque.")
+    state = astap_status()
+    if not state["installed"]:
+        raise HTTPException(status_code=422, detail="ASTAP n'est pas installé : voir Paramètres, Astrométrie.")
+    try:
+        width, height = image_dimensions(image_path)
+    except (OSError, ValueError) as err:
+        raise HTTPException(status_code=422, detail=f"Image illisible : {err}")
+    hint = (request.ra, request.dec) if request.ra is not None and request.dec is not None else None
+    try:
+        solution = astap.solve(state["executable"], state["databaseDir"], image_path, width, height, hint)
+    except astap.AstapError as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    seconds = solution.pop("seconds")
+    calibration = {**solution, "source": f"ASTAP, base {state['database']}",
+                   "method": f"résolu par ASTAP en {seconds:.0f} s".replace(" en 0 s", " en moins d'une seconde")
+                   # Sans indice, ASTAP peut trouver une fausse solution (essais : 1 image sur 10)
+                   + ("" if hint else ", sans cible pour guider : à vérifier sur la carte")}
+    return {"wcs": calibration, "wcsSummary": wcs.wcs_summary(calibration)}
 
 
 # ================= ARCHIVE COMPLÈTE =================

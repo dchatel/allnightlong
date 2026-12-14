@@ -3,7 +3,7 @@
 		appState, IMAGE_KINDS, imageTitle, imageSrc, favoriteImage, pickFitsFile, formatWcsSummary, formatDate,
 		type ObservationImage, type ObservationTarget
 	} from '$lib/state.svelte';
-	import { open } from '@tauri-apps/plugin-dialog';
+	import { ask, open } from '@tauri-apps/plugin-dialog';
 	import { fade } from 'svelte/transition';
 	import ImageFrame from '$lib/components/ImageFrame.svelte';
 	import ImagePicker from '$lib/components/ImagePicker.svelte';
@@ -11,6 +11,7 @@
 	import ImageViewer from '$lib/components/ImageViewer.svelte';
 	import FieldObjects from '$lib/components/FieldObjects.svelte';
 	import { canOverlay } from '$lib/aladinOverlay';
+	import { targetCoords } from '$lib/astro';
 
 	// Images d'une observation, dans la colonne de droite du rapport.
 	// filterTargetId : cible choisie (bouton ou ligne du tableau des cibles), null = toutes.
@@ -122,13 +123,46 @@
 
 	// --- Calage depuis le FITS d'origine ---
 	let calibrating = $state(false);
+	let calibratingWith = $state<'' | 'fits' | 'astap'>('');
 
 	async function calibrate(image: ObservationImage) {
 		const fitsPath = await pickFitsFile("Choisir le FITS d'origine de cette image (Stacked_…)");
 		if (!fitsPath) return;
 		calibrating = true;
+		calibratingWith = 'fits';
 		const result = await appState.calibrateImage(image.path, fitsPath);
 		calibrating = false;
+		calibratingWith = '';
+		if (!result) return;
+		image.wcs = result.wcs;
+		image.wcsSummary = result.wcsSummary;
+	}
+
+	// --- Calage par ASTAP (image sans FITS) ---
+	// Indice de position : une cible visible sur l'image, sinon une cible de l'observation, si elle a des coordonnées
+	function astapHint(image: ObservationImage) {
+		const ids = [...shownTargets(image), ...targetIds];
+		for (const id of ids) {
+			const coords = targetCoords(appState.targets.find(t => t.id === id));
+			if (coords) return { ra: coords.ra * 15, dec: coords.dec };
+		}
+		return null;
+	}
+
+	async function calibrateAstap(image: ObservationImage) {
+		const hint = astapHint(image);
+		if (!hint) {
+			const go = await ask(
+				"Aucune cible de cette observation n'a de coordonnées : ASTAP cherchera sur tout le ciel. C'est plus long (jusqu'à une minute), et le résultat peut être faux : vérifiez-le sur la carte.\n\nPour un calage sûr et rapide, associez d'abord l'image à une cible qui a des coordonnées.",
+				{ title: 'Caler avec ASTAP', kind: 'warning', okLabel: 'Chercher sur tout le ciel', cancelLabel: 'Annuler' }
+			);
+			if (!go) return;
+		}
+		calibrating = true;
+		calibratingWith = 'astap';
+		const result = await appState.calibrateWithAstap(image.path, hint);
+		calibrating = false;
+		calibratingWith = '';
 		if (!result) return;
 		image.wcs = result.wcs;
 		image.wcsSummary = result.wcsSummary;
@@ -285,12 +319,12 @@
 				</div>
 				<!-- Calage : où l'image se place sur le ciel, tiré du FITS d'origine -->
 				<div class="border-t border-[#333] pt-3 flex flex-col gap-2">
-					<div class="flex items-center justify-between gap-2">
+					<div class="flex flex-wrap items-center justify-between gap-2">
 						<span class="text-[10px] text-surface-400">
 							Calage sur le ciel
 							{#if selected.wcsSummary}<span class="font-bold text-white"> · ◎ calée</span>{:else}<span class="text-surface-500"> · aucun</span>{/if}
 						</span>
-						<div class="flex gap-1.5">
+						<div class="flex flex-wrap gap-1.5 [&>button]:whitespace-nowrap">
 							{#if selected.wcs}
 								<button type="button" onclick={() => removeCalibration(selected)} class="btn-secondary text-[11px]">Retirer</button>
 							{/if}
@@ -299,7 +333,14 @@
 								onclick={() => calibrate(selected)}
 								disabled={calibrating || selected.missing}
 								class="btn-secondary text-[11px] disabled:opacity-40"
-							>{calibrating ? 'Alignement…' : selected.wcs ? 'Recaler…' : 'Caler depuis un FITS…'}</button>
+							>{calibratingWith === 'fits' ? 'Alignement…' : selected.wcs ? 'Recaler (FITS)…' : 'Caler depuis un FITS…'}</button>
+							<button
+								type="button"
+								onclick={() => calibrateAstap(selected)}
+								disabled={calibrating || selected.missing}
+								class="btn-secondary text-[11px] disabled:opacity-40"
+								title="Reconnaît les étoiles de l'image, sans FITS (ASTAP, hors ligne)"
+							>{calibratingWith === 'astap' ? 'ASTAP cherche…' : 'Caler avec ASTAP'}</button>
 						</div>
 					</div>
 					{#if selected.wcsSummary}
@@ -314,7 +355,9 @@
 					{:else}
 						<p class="text-[10px] text-surface-500 leading-relaxed">
 							Choisissez le FITS empilé dont l'image est tirée : ses étoiles sont retrouvées dans l'image,
-							même recadrée, tournée, redimensionnée ou en miroir. Une image sans étoiles ne peut pas être calée.
+							même recadrée, tournée, redimensionnée ou en miroir. Sans FITS, « Caler avec ASTAP » reconnaît les
+							étoiles de l'image elle-même (quelques secondes, autour de la cible de l'observation).
+							Une image sans étoiles ne peut pas être calée.
 						</p>
 					{/if}
 				</div>

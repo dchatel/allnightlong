@@ -2,7 +2,7 @@
 import { dev } from '$app/environment';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { message, open } from '@tauri-apps/plugin-dialog';
+import { ask, message, open } from '@tauri-apps/plugin-dialog';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { runChecks } from '$lib/checks';
@@ -489,6 +489,15 @@ class AppState {
 	// Tableau CSV en préparation : période (dates « AAAA-MM-JJ », vides : sans limite)
 	csvRequest = $state<{ from: string; to: string } | null>(null);
 	showSettings = $state(false);
+	// ASTAP installé et prêt à caler (connu après une visite de Paramètres › Astrométrie ou un calage)
+	astapReady = $state<boolean | null>(null);
+	// Section à ouvrir dans les paramètres (« Paramètres › Astrométrie » depuis l'éditeur d'image)
+	settingsSectionRequest = $state<string | null>(null);
+
+	openSettings(section: string | null = null) {
+		this.settingsSectionRequest = section;
+		this.showSettings = true;
+	}
 	showChecks = $state(false);
 	// Données à vérifier : signalements marqués « c'est normal », et tous les relevés météo
 	dismissedChecks = $state<string[]>([]);
@@ -856,6 +865,33 @@ Vous pouvez changer le dossier dans les réglages.`,
 			return await res.json();
 		} catch (err) {
 			await showApiError('Calage impossible', err);
+			return null;
+		}
+	}
+
+	// Calage par ASTAP (image sans FITS) ; hint : cible de l'observation (degrés), pour chercher autour.
+	// ASTAP absent : propose d'ouvrir Paramètres › Astrométrie. null : échec déjà signalé.
+	async calibrateWithAstap(imagePath: string, hint: { ra: number; dec: number } | null): Promise<{ wcs: ImageWcs; wcsSummary: WcsSummary } | null> {
+		try {
+			const res = await apiFetch('/images/astap', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ imagePath, ra: hint?.ra ?? null, dec: hint?.dec ?? null })
+			});
+			this.astapReady = true;
+			return await res.json();
+		} catch (err) {
+			const text = err instanceof Error ? err.message : '';
+			if (text.startsWith("ASTAP n'est pas installé")) {
+				this.astapReady = false;
+				const go = await ask(
+					"ASTAP n'est pas encore installé. Il s'installe depuis les paramètres, en un clic (environ 100 Mo à télécharger, une seule fois).",
+					{ title: 'Caler avec ASTAP', kind: 'info', okLabel: 'Ouvrir Paramètres › Astrométrie', cancelLabel: 'Plus tard' }
+				);
+				if (go) this.openSettings('astrometry');
+			} else {
+				await showApiError('Calage par ASTAP impossible', err);
+			}
 			return null;
 		}
 	}

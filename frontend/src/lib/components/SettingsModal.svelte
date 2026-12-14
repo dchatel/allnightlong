@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte';
 	import { ask, open, save as saveDialog } from '@tauri-apps/plugin-dialog';
 	import { getVersion } from '@tauri-apps/api/app';
+	import AstrometrySettings from './AstrometrySettings.svelte';
 
 	let imagesFolder = $state('');
 	let weatherMarginHours = $state(1);
@@ -20,12 +21,13 @@
 	let saving = $state(false);
 
 	// --- Sections ---
-	type SectionKey = 'display' | 'images' | 'weather' | 'planning' | 'backup' | 'about';
+	type SectionKey = 'display' | 'images' | 'weather' | 'planning' | 'astrometry' | 'backup' | 'about';
 	const SECTIONS: { key: SectionKey; label: string }[] = [
 		{ key: 'display', label: 'Affichage' },
 		{ key: 'images', label: 'Images' },
 		{ key: 'weather', label: 'Météo' },
 		{ key: 'planning', label: 'Planification' },
+		{ key: 'astrometry', label: 'Astrométrie' },
 		{ key: 'backup', label: 'Sauvegarde' },
 		{ key: 'about', label: 'À propos' }
 	];
@@ -112,6 +114,10 @@
 		if (appState.showSettings) {
 			untrack(() => {
 				copySettings();
+				// Ouverte pour une section précise (depuis l'éditeur d'image, par exemple)
+				const requested = appState.settingsSectionRequest;
+				if (requested && SECTIONS.some(s => s.key === requested)) chooseSection(requested as SectionKey);
+				appState.settingsSectionRequest = null;
 				backupNowMessage = '';
 				archiveMessage = '';
 				restoreCandidate = null;
@@ -133,6 +139,7 @@
 				|| Number(planEventsMonths) !== saved.planEventsMonths,
 			backup: autoBackupEnabled !== saved.autoBackupEnabled || autoBackupFolder.trim() !== saved.autoBackupFolder
 				|| autoBackupFrequency !== saved.autoBackupFrequency || Number(autoBackupKeep) !== saved.autoBackupKeep,
+			astrometry: false,
 			about: false
 		} as Record<SectionKey, boolean>;
 	});
@@ -433,6 +440,10 @@
 				</section>
 				{/if}
 
+				{#if section === 'astrometry'}
+					<AstrometrySettings />
+				{/if}
+
 				{#if section === 'backup'}
 				<section class="space-y-4">
 					<h3 class="section-title">Sauvegarde</h3>
@@ -580,6 +591,11 @@
 								<li><strong class="text-white">{credit.name}</strong> · {credit.role} <span class="text-surface-500">({credit.license})</span></li>
 							{/each}
 						</ul>
+						<span class="block text-xs text-white font-bold pt-2">Outil externe facultatif</span>
+						<p class="text-[11px] text-surface-300">
+							<strong class="text-white">ASTAP</strong> · calage astrométrique des images sans FITS (Han Kleijn), téléchargé à la demande,
+							non embarqué <span class="text-surface-500">(MPL 2.0)</span>
+						</p>
 					</div>
 				</section>
 				{/if}
