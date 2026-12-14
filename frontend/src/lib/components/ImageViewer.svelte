@@ -36,7 +36,8 @@
 	const MAX_SCALE = 16;
 
 	let fitScale = $derived(nw && nh && stageW && stageH ? Math.min(stageW / nw, stageH / nh) : 1);
-	let minScale = $derived(Math.min(fitScale, 1) * 0.5);
+	// Pas plus petit que l'image entière ; une petite image (agrandie pour tenir l'écran) peut revenir à 100 %
+	let minScale = $derived(Math.min(fitScale, 1));
 
 	// Garde l'image dans la scène : centrée si elle est plus petite, sinon sans bande vide sur les bords
 	function clamp(scale: number, px: number, py: number) {
@@ -61,6 +62,8 @@
 	// Change d'échelle autour d'un point de la scène (le point sous la souris reste immobile)
 	function zoomAt(scale: number, sx = stageW / 2, sy = stageH / 2) {
 		const next = Math.min(MAX_SCALE, Math.max(minScale, scale));
+		// Revenu à l'image entière : elle se réajuste de nouveau à la fenêtre
+		if (Math.abs(next - fitScale) < 0.001) return fit();
 		fitted = false;
 		setView(next, sx - ((sx - x) * next) / s, sy - ((sy - y) * next) / s);
 	}
