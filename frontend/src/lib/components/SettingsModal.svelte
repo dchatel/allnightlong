@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { appState, applyFontScale, formatBytes, type ArchiveInfo, type AutoBackupFrequency } from '$lib/state.svelte';
+	import { appState, applyFontScale, formatBytes, type ArchiveInfo, type AutoBackupFrequency, type ViewerDensity } from '$lib/state.svelte';
 	import { fade } from 'svelte/transition';
 	import { untrack } from 'svelte';
 	import { ask, open, save as saveDialog } from '@tauri-apps/plugin-dialog';
@@ -18,6 +18,8 @@
 	let planMoonFull = $state(60);
 	let planTimeZone = $state<'local' | 'utc'>('local');
 	let planEventsMonths = $state(3);
+	let viewerAnnotations = $state(true);
+	let viewerDensity = $state<ViewerDensity>('normal');
 	let saving = $state(false);
 
 	// --- Sections ---
@@ -106,6 +108,8 @@
 		planMoonFull = settings.planMoonFull;
 		planTimeZone = settings.planTimeZone;
 		planEventsMonths = settings.planEventsMonths;
+		viewerAnnotations = settings.viewerAnnotations;
+		viewerDensity = settings.viewerDensity;
 	}
 
 	// À chaque ouverture (et seulement là : relire les réglages après
@@ -132,7 +136,8 @@
 		const saved = appState.settings;
 		return {
 			display: fontScale !== saved.fontScale,
-			images: imagesFolder.trim() !== saved.imagesFolder,
+			images: imagesFolder.trim() !== saved.imagesFolder || viewerAnnotations !== saved.viewerAnnotations
+				|| viewerDensity !== saved.viewerDensity,
 			weather: Number(weatherMarginHours) !== saved.weatherMarginHours,
 			planning: planTwilight !== saved.planTwilight || planTimeZone !== saved.planTimeZone
 				|| Number(planMoonNew) !== saved.planMoonNew || Number(planMoonFull) !== saved.planMoonFull
@@ -270,7 +275,9 @@
 			planMoonNew: Number(planMoonNew),
 			planMoonFull: Number(planMoonFull),
 			planTimeZone,
-			planEventsMonths: Number(planEventsMonths)
+			planEventsMonths: Number(planEventsMonths),
+			viewerAnnotations,
+			viewerDensity
 		});
 		saving = false;
 	}
@@ -374,6 +381,25 @@
 						Les images ne sont jamais copiées. Celles qui se trouvent dans ce dossier sont enregistrées par leur
 						emplacement <em>à l'intérieur</em> du dossier : si le dossier change de place ou de lettre de disque
 						(E: devient F:), il suffit de modifier ce réglage pour que toutes les images se retrouvent.
+					</p>
+
+					<h4 class="subsection-title pt-2">Visionneuse</h4>
+					<label class="flex items-center gap-2 text-xs text-white font-bold cursor-pointer select-none">
+						<input type="checkbox" class="w-4 h-4" bind:checked={viewerAnnotations} />
+						Annoter les images calées à l'ouverture
+					</label>
+					<div class="flex items-center gap-3">
+						<label for="settings-viewer-density" class="text-xs text-white font-bold">Densité des annotations</label>
+						<select id="settings-viewer-density" class="form-input" style="width: 16rem" bind:value={viewerDensity}>
+							<option value="low">Peu d'étiquettes</option>
+							<option value="normal">Normale</option>
+							<option value="high">Beaucoup d'étiquettes</option>
+						</select>
+					</div>
+					<p class="text-[11px] text-surface-400 leading-relaxed">
+						Sur une image calée, la visionneuse entoure les objets du catalogue et vos cibles. Les étiquettes vont aux
+						objets les plus brillants, selon la place à l'écran : en zoomant, les objets plus faibles apparaissent. Vos
+						cibles sont toujours nommées. Le bouton « Annotations » (touche A) les affiche ou les masque à tout moment.
 					</p>
 				</section>
 				{/if}

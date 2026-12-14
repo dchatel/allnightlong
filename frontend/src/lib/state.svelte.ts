@@ -29,11 +29,15 @@ export type Settings = {
 	planMoonFull: number;
 	planTimeZone: 'local' | 'utc';
 	planEventsMonths: number;
+	// Visionneuse : annotations affichées à l'ouverture d'une image calée, nombre d'étiquettes
+	viewerAnnotations: boolean;
+	viewerDensity: ViewerDensity;
 	// Lecture seule, remplis par le backend
 	autoBackupLast?: string;
 	autoBackupError?: string;
 	databasePath?: string;
 };
+export type ViewerDensity = 'low' | 'normal' | 'high';
 export type AutoBackupResult = { status: 'done' | 'skipped' | 'error'; detail?: string; path?: string };
 
 // Taille du texte : un zoom de toute la fenêtre (texte, boutons, marges), comme Ctrl + molette.
@@ -514,7 +518,9 @@ class AppState {
 		planMoonNew: 15,
 		planMoonFull: 60,
 		planTimeZone: 'local',
-		planEventsMonths: 3
+		planEventsMonths: 3,
+		viewerAnnotations: true,
+		viewerDensity: 'normal'
 	});
 	private closing = false;
 

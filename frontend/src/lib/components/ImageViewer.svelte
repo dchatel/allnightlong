@@ -1,6 +1,17 @@
+<script lang="ts" module>
+	import type { FieldContents as Field } from '$lib/state.svelte';
+	const fieldCache = new Map<string, Field>();
+</script>
+
 <script lang="ts">
-	import { formatWcsSummary, imageSrc, imageTitle, IMAGE_KINDS, type ObservationImage } from '$lib/state.svelte';
+	import {
+		appState, formatDec, formatRa, formatWcsSummary, imageSrc, imageTitle, IMAGE_KINDS,
+		type FieldContents, type ObservationImage
+	} from '$lib/state.svelte';
 	import { fade } from 'svelte/transition';
+	import { untrack } from 'svelte';
+	import SkyOverlay from './SkyOverlay.svelte';
+	import { pixelToSky } from '$lib/wcs';
 
 	// Visionneuse plein écran des images d'une observation : zoom à la molette vers le curseur,
 	// déplacement en glissant, double-clic entre l'image entière et le 100 % (un pixel de l'image par
@@ -103,13 +114,22 @@
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 	}
 
-	// Pixel de l'image sous le curseur (première ligne en haut, comme le calage)
-	let cursor = $state<{ px: number; py: number } | null>(null);
+	// Pixel de l'image sous le curseur (première ligne en haut, comme le calage), et sa position sur le ciel
+	let cursor = $state<{ px: number; py: number; sky: string } | null>(null);
+	let pointer = $state<{ sx: number; sy: number } | null>(null);
 	function onMove(e: PointerEvent) {
 		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+		pointer = { sx, sy };
 		const px = (sx - x) / s, py = (sy - y) / s;
-		cursor = px >= 0 && py >= 0 && px < nw && py < nh ? { px: Math.floor(px) + 1, py: Math.floor(py) + 1 } : null;
+		let sky = '';
+		const wcs = image?.wcs;
+		if (wcs && nw) {
+			const k = nw / wcs.width;
+			const pos = pixelToSky(wcs, px / k + 0.5, py / k + 0.5);
+			sky = `AD ${formatRa(pos.ra)} · Dec ${formatDec(pos.dec)}`;
+		}
+		cursor = px >= 0 && py >= 0 && px < nw && py < nh ? { px: Math.floor(px) + 1, py: Math.floor(py) + 1, sky } : null;
 		if (!dragging) return;
 		const dx = e.clientX - dragging.x, dy = e.clientY - dragging.y;
 		if (Math.abs(dx) + Math.abs(dy) > 3) dragging.moved = true;
@@ -145,9 +165,13 @@
 			'=': () => zoomAt(s * 1.5),
 			'-': () => zoomAt(s / 1.5),
 			'0': fit,
-			'1': () => zoomAt(1)
+			'1': () => zoomAt(1),
+			a: () => calibrated && (annotations = !annotations),
+			g: () => calibrated && toggleGrid(),
+			r: () => calibrated && toggleMarkers()
 		};
-		const action = keys[e.key];
+		const action = keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+		if (e.ctrlKey || e.metaKey || e.altKey) return;
 		if (!action) return;
 		e.preventDefault();
 		e.stopPropagation();
@@ -203,6 +227,58 @@
 	}
 
 	let summary = $derived(image?.wcsSummary ? formatWcsSummary(image.wcsSummary) : null);
+
+	// --- Image calée : annotations, grille, repères ---
+	let calibrated = $derived(!!image?.wcs && !image.missing);
+	// Annotations : selon les paramètres à l'ouverture, puis bouton ou touche A pour cette visionneuse
+	let annotations = $state(untrack(() => appState.settings.viewerAnnotations));
+	// Grille et repères : le dernier choix est gardé
+	const stored = (key: string, fallback: boolean) => {
+		try {
+			const raw = localStorage.getItem(`allnightlong.${key}`);
+			return raw === null ? fallback : raw === 'true';
+		} catch {
+			return fallback;
+		}
+	};
+	let grid = $state(stored('viewerGrid', false));
+	let markers = $state(stored('viewerMarkers', true));
+	function remember(key: string, value: boolean) {
+		try { localStorage.setItem(`allnightlong.${key}`, String(value)); } catch { /* stockage indisponible */ }
+	}
+	function toggleGrid() {
+		grid = !grid;
+		remember('viewerGrid', grid);
+	}
+	function toggleMarkers() {
+		markers = !markers;
+		remember('viewerMarkers', markers);
+	}
+
+	// Objets du champ (catalogue et cibles), gardés pour la session : la visionneuse rouvre sans attendre
+	let field = $state<FieldContents | null>(null);
+	$effect(() => {
+		const wcs = image?.wcs ? $state.snapshot(image.wcs) : null;
+		appState.targets.length;
+		field = null;
+		if (!wcs) return;
+		const key = JSON.stringify([wcs.width, wcs.height, wcs.crval, wcs.crpix, wcs.cd, appState.targets.length]);
+		const cached = fieldCache.get(key);
+		if (cached) {
+			field = cached;
+			return;
+		}
+		let cancelled = false;
+		appState.fieldObjects(wcs).then((result) => {
+			if (!result) return;
+			fieldCache.set(key, result);
+			if (!cancelled) field = result;
+		});
+		return () => {
+			cancelled = true;
+		};
+	});
+	let hovered = $state('');
 	const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 </script>
 
@@ -227,6 +303,15 @@
 				<button type="button" onclick={() => zoomAt(s * 1.5)} class="btn-secondary px-2" title="Zoomer (+)">+</button>
 				<button type="button" onclick={fit} class="btn-secondary" class:font-bold={isFit} title="Image entière (0)">{isFit ? '✓ ' : ''}Entière</button>
 				<button type="button" onclick={() => zoomAt(1)} class="btn-secondary" class:font-bold={percent === 100} title="Taille réelle (1)">{percent === 100 ? '✓ ' : ''}100 %</button>
+				{#if calibrated}
+					<span class="w-px h-5 bg-[#3f3f46] mx-1"></span>
+					<button type="button" onclick={() => (annotations = !annotations)} class="btn-secondary" class:font-bold={annotations}
+						aria-pressed={annotations} title="Objets du catalogue et cibles (A)">{annotations ? '✓ ' : ''}Annotations</button>
+					<button type="button" onclick={toggleGrid} class="btn-secondary" class:font-bold={grid}
+						aria-pressed={grid} title="Grille de coordonnées (G)">{grid ? '✓ ' : ''}Grille</button>
+					<button type="button" onclick={toggleMarkers} class="btn-secondary" class:font-bold={markers}
+						aria-pressed={markers} title="Nord, est et barre d'échelle (R)">{markers ? '✓ ' : ''}Repères</button>
+				{/if}
 				{#if oncompare && images.length > 1}
 					<button type="button" onclick={oncompare} class="btn-secondary ml-2">⇆ Comparer…</button>
 				{/if}
@@ -251,7 +336,7 @@
 				onpointermove={onMove}
 				onpointerup={onUp}
 				onpointercancel={onUp}
-				onpointerleave={() => (cursor = null)}
+				onpointerleave={() => { cursor = null; pointer = null; }}
 				ondblclick={onDouble}
 			>
 				{#if image.missing}
@@ -271,6 +356,10 @@
 							style="transform: translate({x}px, {y}px) scale({s}); transform-origin: 0 0; visibility: {nw ? 'visible' : 'hidden'}"
 						/>
 					{/key}
+					{#if calibrated && image.wcs && nw}
+						<SkyOverlay wcs={image.wcs} {field} {nw} {s} {x} {y} {stageW} {stageH} {annotations} {grid} {markers}
+							density={appState.settings.viewerDensity} {pointer} bind:hovered />
+					{/if}
 					{#if mini}
 						<!-- Mini-carte : cadre de la partie visible -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -302,15 +391,16 @@
 			{:else}
 				<span class="text-surface-500">Non calée</span>
 			{/if}
-			<span class="ml-auto tabular-nums text-surface-400">
-				{cursor ? `pixel ${cursor.px}, ${cursor.py}` : ''}
+			<span class="ml-auto tabular-nums text-surface-300 text-right">
+				{#if hovered}<span class="text-white font-bold">{hovered}</span>{#if cursor} · {/if}{/if}
+				{#if cursor}{cursor.sky ? `${cursor.sky} · ` : ''}pixel {cursor.px}, {cursor.py}{/if}
 			</span>
 		</div>
 		{#if image.caption}
 			<p class="shrink-0 -mt-1 text-xs text-surface-200">{image.caption}</p>
 		{/if}
 		<p class="shrink-0 -mt-2 text-[10px] text-surface-500">
-			Molette : zoom · glisser (ou sur la mini-carte) : déplacer · double-clic : entière ↔ 100 % · + − 0 1 · ← → images · Échap : fermer
+			Molette : zoom · glisser (ou sur la mini-carte) : déplacer · double-clic : entière ↔ 100 % · + − 0 1 · ← → images{#if calibrated} · A annotations · G grille · R repères{/if} · Échap : fermer
 		</p>
 	</div>
 {/if}
