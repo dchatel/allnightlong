@@ -8,6 +8,7 @@
 	import ImageFrame from '$lib/components/ImageFrame.svelte';
 	import ImagePicker from '$lib/components/ImagePicker.svelte';
 	import ImageCompare from '$lib/components/ImageCompare.svelte';
+	import ImageViewer from '$lib/components/ImageViewer.svelte';
 	import FieldObjects from '$lib/components/FieldObjects.svelte';
 	import { canOverlay } from '$lib/aladinOverlay';
 
@@ -79,21 +80,8 @@
 		compare = { left, right: left + 1 < visible.length ? left + 1 : 0 };
 	}
 
-	// --- Visionneuse ---
+	// --- Visionneuse (ImageViewer : zoom, déplacement, ← → entre les images du filtre) ---
 	let viewerIndex = $state<number | null>(null);
-	let viewed = $derived(viewerIndex == null ? null : visible[viewerIndex] ?? null);
-
-	function step(delta: number) {
-		if (viewerIndex == null || visible.length === 0) return;
-		viewerIndex = (viewerIndex + delta + visible.length) % visible.length;
-	}
-
-	function handleKeydown(e: KeyboardEvent) {
-		if (viewerIndex == null) return;
-		if (e.key === 'Escape') { e.stopPropagation(); viewerIndex = null; }
-		else if (e.key === 'ArrowRight') step(1);
-		else if (e.key === 'ArrowLeft') step(-1);
-	}
 
 	// --- Modification ---
 	let selectedIndex = $state(0);
@@ -191,8 +179,6 @@
 		return id == null ? image.isFavorite : (image.favoriteTargetIds ?? []).includes(id);
 	}
 </script>
-
-<svelte:window onkeydowncapture={handleKeydown} />
 
 {#if isEditing}
 	<!-- ================= MODIFICATION ================= -->
@@ -401,35 +387,15 @@
 {/if}
 
 <!-- Visionneuse plein écran -->
-{#if viewed}
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div transition:fade={{ duration: 120 }} onclick={() => (viewerIndex = null)} class="fixed inset-0 z-70 bg-black/90 flex flex-col p-6">
-		<div class="flex items-center justify-between text-white mb-3 shrink-0">
-			<div class="min-w-0">
-				<span class="block text-sm font-bold">{imageTitle(viewed)}</span>
-				<span class="block text-xs text-surface-400 truncate">{subtitle(viewed)}</span>
-			</div>
-			<div class="flex items-center gap-4 shrink-0">
-				<span class="text-xs text-surface-400">{(viewerIndex ?? 0) + 1} / {visible.length} · ← → pour naviguer · Échap pour fermer</span>
-				{#if visible.length > 1}
-					<button type="button" onclick={(e) => { e.stopPropagation(); openCompare(viewerIndex ?? 0); }} class="btn-secondary text-xs">⇆ Comparer…</button>
-				{/if}
-			</div>
-		</div>
-		<div class="flex-1 min-h-0 flex items-center gap-4">
-			<button type="button" onclick={(e) => { e.stopPropagation(); step(-1); }} class="text-4xl text-white/60 hover:text-white px-2">‹</button>
-			<div class="flex-1 h-full min-w-0 flex items-center justify-center">
-				{#if viewed.missing}
-					<span class="text-surface-400 text-sm">Image introuvable : {viewed.path}</span>
-				{:else}
-					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-					<img src={imageSrc(viewed.path)} alt={imageTitle(viewed)} onclick={(e) => e.stopPropagation()} class="max-h-full max-w-full object-contain" />
-				{/if}
-			</div>
-			<button type="button" onclick={(e) => { e.stopPropagation(); step(1); }} class="text-4xl text-white/60 hover:text-white px-2">›</button>
-		</div>
-	</div>
+{#if viewerIndex != null && visible[viewerIndex]}
+	<ImageViewer
+		images={visible}
+		bind:index={viewerIndex}
+		{subtitle}
+		context={formatDate(appState.activeObservation?.start)}
+		oncompare={() => openCompare(viewerIndex ?? 0)}
+		onclose={() => (viewerIndex = null)}
+	/>
 {/if}
 
 {#if compare}
